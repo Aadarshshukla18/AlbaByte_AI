@@ -1,6 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { supabase } from "../../supabase";
+import { formatDeals } from "../formatter";
 
 export const getDealsTool = tool(
   async () => {
@@ -14,11 +15,14 @@ export const getDealsTool = tool(
       throw new Error(error.message);
     }
 
-    return JSON.stringify(data);
+    return formatDeals(data || []);
   },
   {
     name: "get_deals",
-    description: "Get all CRM deals",
+
+    description:
+      "Get CRM deals only. Use this tool when the user asks about deals, open deals, sales opportunities, deal value, deal stage, sales pipeline, or active deals. Do NOT use this tool for leads, tasks, meetings, or follow-ups.",
+
     schema: z.object({}),
   }
 );

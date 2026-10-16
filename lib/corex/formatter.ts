@@ -155,3 +155,120 @@ ${leads
   .join("\n")}
 `;
 }
+
+export function formatDeals(deals: any[]) {
+  if (!deals || deals.length === 0) {
+    return `💼 **Open Deals**
+
+❌ No open deals found.`;
+  }
+
+  return `💼 **Open Deals (${deals.length})**
+
+${deals
+  .map(
+    (deal, index) => `
+━━━━━━━━━━━━━━━━━━━━
+
+## ${index + 1}. 💼 ${deal.client_name || deal.name || "Unnamed Deal"}
+
+💰 **Value:** ₹${Number(deal.value || 0).toLocaleString("en-IN")}
+
+📊 **Stage:** ${deal.stage || "Not Provided"}
+
+🔥 **Priority:** ${deal.priority || "Medium"}
+
+📅 **Created:** ${
+      deal.created_at
+        ? new Date(deal.created_at).toLocaleDateString("en-IN")
+        : "Not Provided"
+    }
+`
+  )
+  .join("\n")}
+
+━━━━━━━━━━━━━━━━━━━━
+
+📊 **Total Deals:** ${deals.length}
+💰 **Total Pipeline:** ₹${deals
+    .reduce((total, deal) => total + Number(deal.value || 0), 0)
+    .toLocaleString("en-IN")}
+`;
+}
+
+export function formatTasks(tasks: any[]) {
+  if (!tasks || tasks.length === 0) {
+    return `📋 **CRM Tasks**
+
+❌ No tasks found.`;
+  }
+
+  const pending = tasks.filter(
+    (task) => String(task.status).toLowerCase() !== "completed"
+  );
+
+  const completed = tasks.filter(
+    (task) => String(task.status).toLowerCase() === "completed"
+  );
+
+  return `📋 **CRM Tasks (${tasks.length})**
+
+${pending.length > 0 ? `
+
+🔴 **PENDING TASKS (${pending.length})**
+
+${pending
+  .map(
+    (task, index) => `
+${index + 1}. 📝 **${task.title || "Untitled Task"}**
+
+🆔 **Task ID:** ${task.id}
+
+📅 **Due:** ${
+      task.due_date
+        ? new Date(task.due_date).toLocaleDateString("en-IN")
+        : "Not Provided"
+    }
+
+⚡ **Priority:** ${task.priority || "Medium"}
+
+${task.assigned_to ? `👤 **Assigned To:** ${task.assigned_to}` : ""}
+`
+  )
+  .join("\n")}
+
+` : ""}
+
+${
+  completed.length > 0
+    ? `
+
+✅ **COMPLETED TASKS (${completed.length})**
+
+${completed
+  .map(
+    (task, index) => `
+${index + 1}. ✅ **${task.title || "Untitled Task"}**
+
+🆔 **Task ID:** ${task.id}
+
+📅 **Due:** ${
+      task.due_date
+        ? new Date(task.due_date).toLocaleDateString("en-IN")
+        : "Not Provided"
+    }
+`
+  )
+  .join("\n")}
+
+`
+    : ""
+}
+
+━━━━━━━━━━━━━━━━━━━━
+
+📊 **Pending:** ${pending.length}
+✅ **Completed:** ${completed.length}
+📋 **Total:** ${tasks.length}
+`;
+}

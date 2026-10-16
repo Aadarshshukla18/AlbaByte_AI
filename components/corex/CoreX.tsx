@@ -109,7 +109,7 @@ const [editingEmail, setEditingEmail] =
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      text: "👋 Hi! I'm CoreX. Ask me anything about your CRM.",
+      text: "👋 Hi! I'm CoreX Ask me about your Buisness.",
     },
   ]);
 
@@ -194,6 +194,26 @@ const cancelEmailPreview = (
       setInput(transcript);
     }
   }, [transcript]);
+
+  const connectGoogleAccount = async () => {
+  try {
+    const {
+      data: { user },
+    } = await supabaseClient.auth.getUser();
+
+    if (!user) {
+      alert("Please login first.");
+      return;
+    }
+
+    window.location.href = `/api/auth/google?userId=${encodeURIComponent(
+      user.id
+    )}&userEmail=${encodeURIComponent(user.email || "")}`;
+  } catch (error) {
+    console.error("Google connection error:", error);
+    alert("Unable to connect Google account.");
+  }
+};
 
   const sendMessage = async (messageText: string) => {
     if (!messageText.trim()) return;

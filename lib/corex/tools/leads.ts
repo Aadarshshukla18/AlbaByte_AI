@@ -15,11 +15,14 @@ export const getLeadsTool = tool(
       throw new Error(error.message);
     }
 
-    return formatLeads(data);
+    return formatLeads(data || []);
   },
   {
     name: "get_leads",
-    description: "Get all CRM leads",
+
+    description:
+      "Get CRM LEADS only. Use this tool for lead lists, customer lists, showing leads, finding leads, or retrieving lead information. Do NOT use this tool for deals, tasks, meetings, invoices, emails, WhatsApp, or follow-ups.",
+
     schema: z.object({}),
   }
 );
