@@ -1,5 +1,5 @@
 "use client";
-import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, Paperclip, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon } from "lucide-react";
+import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -620,7 +620,13 @@ const [showEmailEditor, setShowEmailEditor] =
   useState(false);
 const [isFullScreen, setIsFullScreen] = useState(!embedded);
 const [showSidebarMenu, setShowSidebarMenu] = useState(false);
-const [activeAdminModal, setActiveAdminModal] = useState<"profile" | "settings" | "help" | null>(null);
+const [activeAdminModal, setActiveAdminModal] = useState<"profile" | "settings" | "help" | "switch_account" | null>(null);
+const [showPlusMenu, setShowPlusMenu] = useState(false);
+const [savedAccounts, setSavedAccounts] = useState<Array<{ id: string; email: string; full_name: string; token: string }>>([]);
+const [switchEmail, setSwitchEmail] = useState("");
+const [switchPassword, setSwitchPassword] = useState("");
+const [switchLoading, setSwitchLoading] = useState(false);
+const [switchError, setSwitchError] = useState<string | null>(null);
 const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 const [liveSteps, setLiveSteps] = useState<ThinkingStep[]>([]);
 const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
@@ -658,6 +664,8 @@ const abortActiveRequest = () => {
 const [selectedFiles, setSelectedFiles] = useState<AttachmentData[]>([]);
 const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
 const fileInputRef = useRef<HTMLInputElement | null>(null);
+const cameraInputRef = useRef<HTMLInputElement | null>(null);
+const photosInputRef = useRef<HTMLInputElement | null>(null);
 
 useEffect(() => {
   if (!lightboxImage) return;
@@ -860,19 +868,21 @@ const [menuChatId, setMenuChatId] = useState<string | null>(null);
 const [projectMenuChatId, setProjectMenuChatId] = useState<string | null>(null);
 
 useEffect(() => {
-  if (!showSidebarMenu && !menuChatId && !projectMenuChatId) return;
+  if (!showSidebarMenu && !menuChatId && !projectMenuChatId && !showPlusMenu) return;
   const handleOutsideClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest?.("[data-corex-menu]")) return;
     setShowSidebarMenu(false);
     setMenuChatId(null);
     setProjectMenuChatId(null);
+    setShowPlusMenu(false);
   };
   const handleEsc = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       setShowSidebarMenu(false);
       setMenuChatId(null);
       setProjectMenuChatId(null);
+      setShowPlusMenu(false);
     }
   };
   document.addEventListener("mousedown", handleOutsideClick);
@@ -881,7 +891,7 @@ useEffect(() => {
     document.removeEventListener("mousedown", handleOutsideClick);
     document.removeEventListener("keydown", handleEsc);
   };
-}, [showSidebarMenu, menuChatId, projectMenuChatId]);
+}, [showSidebarMenu, menuChatId, projectMenuChatId, showPlusMenu]);
 const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
 const [renameValue, setRenameValue] = useState<string>("");
 const [showArchived, setShowArchived] = useState<boolean>(false);
@@ -1137,6 +1147,11 @@ const cancelEmailPreview = (
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       setSidebarOpen(false);
     }
+    try {
+      const savedList = JSON.parse(localStorage.getItem("corex_saved_accounts") || "[]");
+      if (Array.isArray(savedList)) setSavedAccounts(savedList);
+    } catch {}
+
     const savedToken = localStorage.getItem("corebase_token") || "";
     setCorebaseToken(savedToken);
     let parsedUser: any = null;
@@ -1145,6 +1160,23 @@ const cancelEmailPreview = (
       setCorebaseUser(parsedUser);
     } catch {
       setCorebaseUser(null);
+    }
+
+    if (savedToken && parsedUser?.email) {
+      try {
+        const prevList: any[] = JSON.parse(localStorage.getItem("corex_saved_accounts") || "[]");
+        const nextList = [
+          {
+            id: String(parsedUser.id || parsedUser.email),
+            email: String(parsedUser.email),
+            full_name: String(parsedUser.full_name || parsedUser.email.split("@")[0] || "User"),
+            token: savedToken,
+          },
+          ...(Array.isArray(prevList) ? prevList.filter((a) => a?.email !== parsedUser.email) : []),
+        ].slice(0, 6);
+        localStorage.setItem("corex_saved_accounts", JSON.stringify(nextList));
+        setSavedAccounts(nextList);
+      } catch {}
     }
 
     if (!savedToken) {
@@ -1402,6 +1434,64 @@ const cancelEmailPreview = (
       return updated;
     });
   }, [messages, activeChatId, mounted, storageKey, corebaseToken]);
+
+  const applyAccountSession = (acc: { id: string; email: string; full_name: string; token: string }) => {
+    localStorage.setItem("corebase_token", acc.token);
+    localStorage.setItem("corebase_user", JSON.stringify({ id: acc.id, email: acc.email, full_name: acc.full_name }));
+    try {
+      const prevList: any[] = JSON.parse(localStorage.getItem("corex_saved_accounts") || "[]");
+      const nextList = [
+        acc,
+        ...(Array.isArray(prevList) ? prevList.filter((a) => a?.email !== acc.email) : []),
+      ].slice(0, 6);
+      localStorage.setItem("corex_saved_accounts", JSON.stringify(nextList));
+      setSavedAccounts(nextList);
+    } catch {}
+    setCorebaseToken(acc.token);
+    setCorebaseUser({ id: acc.id, email: acc.email, full_name: acc.full_name });
+    const idKey = `corex_chats_${acc.email.toLowerCase()}`;
+    setStorageKey(idKey);
+    storageKeyRef.current = idKey;
+    try {
+      const localSaved: ChatSession[] = JSON.parse(localStorage.getItem(idKey) || "[]");
+      setChats(Array.isArray(localSaved) ? localSaved : []);
+    } catch {
+      setChats([]);
+    }
+    setActiveChatId(makeChatId());
+    setMessages([]);
+    setActiveAdminModal(null);
+  };
+
+  const handleSwitchAccountLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSwitchLoading(true);
+    setSwitchError(null);
+    try {
+      const { data, error: signInErr } = await supabaseClient.auth.signInWithPassword({
+        email: switchEmail.trim(),
+        password: switchPassword,
+      });
+      if (signInErr || !data.session || !data.user) {
+        setSwitchError(signInErr?.message || "Invalid email or password.");
+        setSwitchLoading(false);
+        return;
+      }
+      const u = data.user;
+      applyAccountSession({
+        id: u.id,
+        email: u.email || switchEmail.trim(),
+        full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+        token: data.session.access_token,
+      });
+      setSwitchEmail("");
+      setSwitchPassword("");
+    } catch (err: any) {
+      setSwitchError(err?.message || "Unable to switch account.");
+    } finally {
+      setSwitchLoading(false);
+    }
+  };
 
   const handleLogout = async () => {
     try {
@@ -2096,8 +2186,7 @@ const handleScroll = () => {
                   className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40"
                 />
                 <div>
-                  <div className="text-xs font-bold text-white tracking-wide">CoreX Workspace</div>
-                  <div className="text-[10px] text-slate-400">Memory & History</div>
+                  <div className="text-sm font-bold text-white tracking-wide">CoreX AI</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2489,6 +2578,18 @@ const handleScroll = () => {
                   </span>
                   <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSidebarMenu(false);
+                    setSwitchError(null);
+                    setActiveAdminModal("switch_account");
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-cyan-300 cursor-pointer"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  Switch Account
+                </button>
                 {corebaseToken ? (
                   <button
                     type="button"
@@ -2542,131 +2643,37 @@ const handleScroll = () => {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-      {messages.length > 0 && (
-        <div className="shrink-0 relative z-30 flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
-          {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) ? (
-            <div className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center gap-2`}>
-              <button
-                type="button"
-                onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
-                title="Chat history & sidebar"
-                aria-label="Toggle chat history"
-                className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
-                  isLight
-                    ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
-                    : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
-                }`}
-              >
-                <PanelLeft className="h-3.5 w-3.5" />
-              </button>
-              <span className={`text-sm font-bold bg-gradient-to-r ${
-                isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-              } bg-clip-text text-transparent`}>
-                CoreX AI
-              </span>
-            </div>
-          ) : (
-            <div />
-          )}
-          {onClose && !isFullScreen && (
-            <div className="flex items-center gap-1.5 ml-auto">
-              <button
-                type="button"
-                onClick={onClose}
-                title="Close CoreX AI"
-                aria-label="Close CoreX AI"
-                className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
-                  isLight
-                    ? "bg-white/95 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400 shadow-sm"
-                    : "bg-[#080d1b]/80 hover:bg-red-500/20 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
-                }`}
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {/* Header (shown before chat starts) */}
-      {messages.length === 0 && (
-      <div
-        className={`backdrop-blur-2xl relative z-10 mt-2.5 rounded-3xl border ${
-          isLight
-            ? "bg-white/95 border-indigo-500/30 shadow-[0_4px_24px_rgba(15,23,42,0.08)]"
-            : "bg-[#080d1b]/85 border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.25)]"
-        } ${
-          isFullScreen ? "w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] md:max-w-2xl mx-auto" : "mx-3.5"
-        }`}
-      >
-        <div className={`${isFullScreen ? "w-full px-3.5 sm:px-5 py-2.5 sm:py-3 gap-3" : "px-3.5 py-2.5 gap-2.5"} flex items-center`}>
-        {isFullScreen && (
+      {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) && (
+        <div className={`${isFullScreen ? "md:hidden flex" : "flex"} shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-3 pb-1`}>
           <button
             type="button"
-            onClick={() => setSidebarOpen((p) => !p)}
-            title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-            aria-label="Toggle chat history"
-            className={`md:hidden p-2 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+            onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
+            title="Open sidebar"
+            aria-label="Open sidebar"
+            className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
               isLight
-                ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50"
-                : "bg-white/[0.05] hover:bg-white/10 text-slate-200 hover:text-white border-white/10"
+                ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
             }`}
           >
             <PanelLeft className="h-4 w-4" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
-          title="Toggle chat history"
-          aria-label="Toggle chat history"
-          className="cx-logo-ring shrink-0 cursor-pointer transition-transform active:scale-95"
-        >
-          <img
-            src="/corex-logo.jpg"
-            alt="CoreX AI logo"
-            className={`${isFullScreen ? "w-10 h-10 sm:w-11 sm:h-11" : "w-11 h-11"} rounded-full object-cover`}
-          />
-        </button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className={`${isFullScreen ? "text-lg sm:text-xl" : "text-base sm:text-lg"} font-bold bg-gradient-to-r ${
-              isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-            } bg-clip-text text-transparent leading-tight whitespace-nowrap`}>
-              CoreX AI
-            </h1>
-            <span className={`${isFullScreen ? "inline-flex text-[10px] px-2 py-0.5" : "text-[9px] px-1.5 py-0.5"} font-bold uppercase tracking-wider rounded-md border shrink-0 ${
-              isLight
-                ? "bg-gradient-to-r from-violet-100 to-cyan-100 text-violet-900 border-violet-400"
-                : "bg-gradient-to-r from-violet-500/25 to-cyan-500/25 text-cyan-200 border-cyan-400/30"
-            }`}>
-              PRO
-            </span>
-          </div>
-          <div className="flex items-center gap-2 mt-0.5 min-w-0">
-            <p className={`text-[11px] sm:text-xs font-medium truncate ${isLight ? "text-slate-800" : "text-slate-400"}`}>
-              Study · Code · Business · Research
-            </p>
-          </div>
-        </div>
-        {onClose && !isFullScreen && (
-          <div className="flex items-center gap-2 shrink-0">
+          {onClose && !isFullScreen && (
             <button
               type="button"
               onClick={onClose}
               title="Close CoreX AI"
               aria-label="Close CoreX AI"
-              className={`flex items-center justify-center p-2 rounded-xl border transition-all cursor-pointer ${
+              className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
                 isLight
-                  ? "bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400"
-                  : "bg-white/[0.05] hover:bg-red-500/15 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
+                  ? "bg-white/95 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400 shadow-sm"
+                  : "bg-[#080d1b]/80 hover:bg-red-500/20 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
               }`}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
-          </div>
-        )}
+          )}
         </div>
-      </div>
       )}
 
       {/* Messages */}
@@ -3384,24 +3391,91 @@ const handleScroll = () => {
           }`}
         >
           <input
-            ref={fileInputRef}
+            ref={cameraInputRef}
             type="file"
-            multiple
-            accept="image/*,.pdf,.txt,.csv,.json,.md,.doc,.docx,.xls,.xlsx"
+            accept="image/*"
+            capture="environment"
             onChange={handleFileChange}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload Media & Files"
-            aria-label="Upload Media & Files"
-            className={`shrink-0 p-2 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
-              isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-cyan-300 hover:bg-white/5"
-            }`}
-          >
-            <Paperclip className="h-4 w-4" />
-          </button>
+          <input
+            ref={photosInputRef}
+            type="file"
+            multiple
+            accept="image/*"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.txt,.csv,.json,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,text/*,image/*"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <div data-corex-menu className="relative shrink-0">
+            {showPlusMenu && (
+              <div
+                className={`absolute left-0 bottom-full mb-2 w-48 rounded-2xl border p-1.5 shadow-2xl z-50 text-xs backdrop-blur-xl ${
+                  isLight
+                    ? "bg-white border-indigo-500/30 text-slate-900"
+                    : "bg-[#141926]/95 border-white/15 text-slate-100"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPlusMenu(false);
+                    cameraInputRef.current?.click();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors cursor-pointer ${
+                    isLight ? "hover:bg-violet-50 text-slate-900" : "hover:bg-white/10 text-slate-100"
+                  }`}
+                >
+                  <Camera className="h-4 w-4 text-cyan-400" />
+                  <span>Camera</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPlusMenu(false);
+                    photosInputRef.current?.click();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors cursor-pointer ${
+                    isLight ? "hover:bg-violet-50 text-slate-900" : "hover:bg-white/10 text-slate-100"
+                  }`}
+                >
+                  <ImageIcon className="h-4 w-4 text-violet-400" />
+                  <span>Photos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPlusMenu(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors cursor-pointer ${
+                    isLight ? "hover:bg-violet-50 text-slate-900" : "hover:bg-white/10 text-slate-100"
+                  }`}
+                >
+                  <FolderOpen className="h-4 w-4 text-emerald-400" />
+                  <span>Files (PDF, Excel, Docs...)</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPlusMenu((p) => !p)}
+              title="Add Camera, Photos or Files"
+              aria-label="Add Camera, Photos or Files"
+              className={`shrink-0 p-2 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
+                isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-300 hover:text-cyan-300 hover:bg-white/5"
+              }`}
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </div>
           <textarea
             ref={inputRef}
             autoFocus
@@ -3516,6 +3590,7 @@ const handleScroll = () => {
                 {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> User Profile</>}
                 {activeAdminModal === "settings" && <><Settings className="h-5 w-5 text-violet-300" /> CoreX Settings</>}
                 {activeAdminModal === "help" && <><LifeBuoy className="h-5 w-5 text-emerald-300" /> CoreX Help & Shortcuts</>}
+                {activeAdminModal === "switch_account" && <><ArrowLeftRight className="h-5 w-5 text-cyan-300" /> Switch Account</>}
               </h2>
               <button
                 type="button"
@@ -3525,6 +3600,92 @@ const handleScroll = () => {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {activeAdminModal === "switch_account" && (
+              <div className="space-y-4 text-xs">
+                {savedAccounts.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Saved Accounts
+                    </div>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {savedAccounts.map((acc) => {
+                        const isCurrent = corebaseUser?.email?.toLowerCase() === acc.email.toLowerCase();
+                        return (
+                          <button
+                            key={acc.email}
+                            type="button"
+                            onClick={() => applyAccountSession(acc)}
+                            className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              isCurrent
+                                ? "bg-violet-500/20 border-violet-500/40"
+                                : "bg-white/[0.04] hover:bg-white/[0.08] border-white/10"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shrink-0">
+                                {acc.email[0].toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-white truncate">{acc.full_name}</div>
+                                <div className="text-[10px] text-slate-400 truncate">{acc.email}</div>
+                              </div>
+                            </div>
+                            {isCurrent && (
+                              <span className="text-[10px] font-semibold text-emerald-400 shrink-0">Active</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleSwitchAccountLogin} className="space-y-2.5 pt-2 border-t border-white/10">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Sign in to another account
+                  </div>
+                  {switchError && (
+                    <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-3 py-2 text-red-300">
+                      {switchError}
+                    </div>
+                  )}
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email address"
+                    value={switchEmail}
+                    onChange={(e) => setSwitchEmail(e.target.value)}
+                    className="w-full bg-white/[0.04] border border-white/10 focus:border-violet-500/50 rounded-xl px-3 py-2 text-white outline-none"
+                  />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Password"
+                    value={switchPassword}
+                    onChange={(e) => setSwitchPassword(e.target.value)}
+                    className="w-full bg-white/[0.04] border border-white/10 focus:border-violet-500/50 rounded-xl px-3 py-2 text-white outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={switchLoading}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    {switchLoading ? "Switching..." : "Sign In & Switch"}
+                  </button>
+                </form>
+
+                <div className="text-center pt-1">
+                  <Link
+                    href="/signup"
+                    onClick={() => setActiveAdminModal(null)}
+                    className="text-cyan-300 hover:text-cyan-200 font-medium"
+                  >
+                    + Create a new CoreX AI account
+                  </Link>
+                </div>
+              </div>
+            )}
 
             {activeAdminModal === "profile" && (
               <div className="space-y-3 text-xs">
@@ -3543,6 +3704,18 @@ const handleScroll = () => {
                     {corebaseToken ? "Signed in" : "Guest mode"}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSidebarMenu(false);
+                    setSwitchError(null);
+                    setActiveAdminModal("switch_account");
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-cyan-300 cursor-pointer"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  Switch Account
+                </button>
                 {corebaseToken ? (
                   <button
                     type="button"
