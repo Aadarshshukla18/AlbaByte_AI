@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "Live CoreX AI Server URL (e.g. https://your-app.vercel.app)"
+        description: "Live CoreX AI Server URL"
         required: true
+        default: "https://corex-ai-kappa.vercel.app"
 
 jobs:
   build-apk:
@@ -26,14 +27,14 @@ jobs:
         env:
           COREX_SERVER_URL: ${{ github.event.inputs.server_url }}
         run: |
-          npm ci
+          npm install --no-audit --no-fund
           npx cap sync android
 
       - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
