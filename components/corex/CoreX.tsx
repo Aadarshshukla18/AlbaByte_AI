@@ -1,23 +1,464 @@
 "use client";
-import { Send, Mic } from "lucide-react";
+import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, Paperclip, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon } from "lucide-react";
+import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { supabaseClient } from "@/lib/supabase-client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import SpeechRecognition, {
-  useSpeechRecognition,
-} from "react-speech-recognition";
+
+type InvoiceItem = {
+  id: string;
+  invoice_number: string;
+  client_name: string;
+  client_email?: string;
+  amount: number;
+  status: string;
+  date?: string;
+  due_date?: string;
+  pdf_url?: string;
+  items?: any[];
+  company_name?: string;
+  company_gst?: string;
+  company_address?: string;
+};
+
+type ChatSession = {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: Message[];
+  pinned?: boolean;
+  locked?: boolean;
+  archived?: boolean;
+  project?: string;
+};
+
+function generateChatTitle(text: string): string {
+  const cleaned = text
+    .replace(/\s+/g, " ")
+    .replace(/^(hi|hello|hey|please|can you|show me|show my|give me|get me|tell me about)\s+/i, "")
+    .trim();
+  const base = cleaned || text.trim() || "New Chat";
+  const titled = base.charAt(0).toUpperCase() + base.slice(1);
+  return titled.length > 38 ? titled.slice(0, 38).trimEnd() + "…" : titled;
+}
+
+function makeChatId(): string {
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+type ThinkingStep = {
+  id: string;
+  label: string;
+  status: "running" | "done";
+  durationMs?: number;
+};
+
+type AttachmentData = {
+  name: string;
+  mimeType: string;
+  data: string;
+  textContent?: string;
+  previewUrl?: string;
+};
+
+type DeliverableItem = {
+  type: "generated_deliverable";
+  format: "image" | "docs" | "ppt" | "pdf";
+  title: string;
+  filename: string;
+  svgMarkup?: string;
+  imageUrl?: string;
+  htmlBody?: string;
+  slides?: Array<{ title: string; bullets: string[] }>;
+};
 
 type Message = {
   role: "user" | "assistant";
   text: string;
+  feedback?: "up" | "down";
 
   emailPreview?: {
     to: string;
     subject: string;
     body: string;
   };
+  invoiceList?: InvoiceItem[];
+  deliverable?: DeliverableItem;
+  thinkingSteps?: ThinkingStep[];
+  thinkingTotalMs?: number;
+  attachment?: {
+    name: string;
+    mimeType: string;
+    previewUrl?: string;
+  };
+  attachments?: Array<{
+    name: string;
+    mimeType: string;
+    previewUrl?: string;
+  }>;
 };
+
+function DeliverableCard({ item, isLight = false }: { item: DeliverableItem; isLight?: boolean }) {
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxOpen]);
+
+  const handleDownload = async () => {
+    if (item.format === "image" && (item.svgMarkup || item.imageUrl)) {
+      const triggerDownload = (href: string, name: string) => {
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      };
+
+      try {
+        let srcUrl = item.imageUrl || "";
+        let revokeUrl = "";
+        if (item.svgMarkup) {
+          const svgBlob = new Blob([item.svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+          srcUrl = URL.createObjectURL(svgBlob);
+          revokeUrl = srcUrl;
+        }
+        const img = new window.Image();
+        img.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth || 800;
+            canvas.height = img.naturalHeight || 540;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              const pngUrl = canvas.toDataURL("image/png");
+              triggerDownload(pngUrl, item.filename || "corex-image.png");
+            } else {
+              triggerDownload(srcUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
+            }
+          } catch {
+            triggerDownload(srcUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
+          } finally {
+            if (revokeUrl) setTimeout(() => URL.revokeObjectURL(revokeUrl), 1500);
+          }
+        };
+        img.onerror = () => {
+          if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+          if (item.imageUrl) triggerDownload(item.imageUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
+        };
+        img.src = srcUrl;
+      } catch {
+        if (item.imageUrl) triggerDownload(item.imageUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
+      }
+      return;
+    }
+
+    if (item.format === "docs") {
+      const wordHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${item.title}</title></head><body style="font-family:Calibri,Arial,sans-serif;padding:24px;">${item.htmlBody || ""}</body></html>`;
+      const blob = new Blob(["\ufeff", wordHtml], { type: "application/msword" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.filename || "corex-document.doc";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+
+    if (item.format === "ppt") {
+      const slidesHtml = (item.slides || [])
+        .map(
+          (s, idx) => `
+          <div style="page-break-after:always;padding:48px;background:#0f172a;color:#f8fafc;min-height:520px;border-radius:12px;margin-bottom:24px;font-family:Arial,sans-serif;">
+            <div style="font-size:12px;color:#38bdf8;font-weight:bold;margin-bottom:10px;">SLIDE ${idx + 1}</div>
+            <h1 style="font-size:28px;color:#ffffff;margin:0 0 20px 0;">${s.title}</h1>
+            <ul style="font-size:18px;line-height:1.8;color:#cbd5e1;">
+              ${(s.bullets || []).map((b) => `<li>${b}</li>`).join("")}
+            </ul>
+          </div>`
+        )
+        .join("");
+      const pptHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:p='urn:schemas-microsoft-com:office:powerpoint' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${item.title}</title></head><body>${slidesHtml}</body></html>`;
+      const blob = new Blob(["\ufeff", pptHtml], { type: "application/vnd.ms-powerpoint" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.filename || "corex-presentation.ppt";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+
+    // PDF
+    const printHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${item.title}</title><style>body{font-family:system-ui,sans-serif;padding:36px;color:#0f172a;max-width:820px;margin:0 auto;} .btn{background:#6d28d9;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-weight:600;cursor:pointer;float:right;} @media print{.btn{display:none;}}</style></head><body><button class="btn" onclick="window.print()">Download / Save as PDF</button>${item.htmlBody || ""}</body></html>`;
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(printHtml);
+      w.document.close();
+    }
+  };
+
+  const buttonLabel =
+    item.format === "image"
+      ? "Download Image"
+      : item.format === "docs"
+      ? "Download Docs"
+      : item.format === "ppt"
+      ? "Download PPT"
+      : "Download PDF";
+
+  return (
+    <div className="space-y-2.5 w-full min-w-[240px]">
+      {item.format === "image" && (item.svgMarkup || item.imageUrl) && (
+        <div
+          onClick={() => setLightboxOpen(true)}
+          title="Click to view full image"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setLightboxOpen(true);
+            }
+          }}
+          className="group/img relative rounded-2xl overflow-hidden border border-white/15 bg-[#060a14] cursor-zoom-in"
+        >
+          {item.svgMarkup ? (
+            <div
+              className="w-full [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
+              dangerouslySetInnerHTML={{ __html: item.svgMarkup }}
+            />
+          ) : (
+            <img
+              src={item.imageUrl}
+              alt={item.title}
+              className="w-full max-h-72 object-contain bg-[#060a14]"
+            />
+          )}
+          <div className="pointer-events-none opacity-0 group-hover/img:opacity-100 transition-opacity absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-black/70 text-white text-[10px] font-medium backdrop-blur-sm flex items-center gap-1">
+            <Maximize2 className="h-3 w-3" />
+            Click to expand
+          </div>
+        </div>
+      )}
+
+      {lightboxOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            onClick={() => setLightboxOpen(false)}
+            className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-[94vw] max-h-[90vh] flex flex-col items-center gap-3"
+            >
+              <div className="w-full flex items-center justify-between gap-3 px-1">
+                <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[60vw]">
+                  {item.title}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-md cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download Image
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(false)}
+                    title="Close preview"
+                    aria-label="Close preview"
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="rounded-2xl overflow-auto border border-white/20 bg-[#060a14] shadow-2xl max-w-[92vw] max-h-[82vh] flex items-center justify-center p-2">
+                {item.svgMarkup ? (
+                  <div
+                    className="max-w-[88vw] max-h-[78vh] [&>svg]:max-w-full [&>svg]:max-h-[78vh] [&>svg]:w-auto [&>svg]:h-auto [&>svg]:block"
+                    dangerouslySetInnerHTML={{ __html: item.svgMarkup }}
+                  />
+                ) : (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    className="max-w-[88vw] max-h-[78vh] w-auto h-auto object-contain"
+                  />
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {item.format === "ppt" && Array.isArray(item.slides) && item.slides.length > 0 && (
+        <div className="bg-white/[0.04] border border-white/10 rounded-xl p-3 space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+            {item.slides.length} Slides Ready
+          </div>
+          {item.slides.slice(0, 3).map((s, idx) => (
+            <div key={idx} className="text-xs text-slate-200 truncate">
+              {idx + 1}. {s.title}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className={`border rounded-xl p-3 flex items-center justify-between gap-3 ${
+        isLight ? "bg-slate-50 border-indigo-500/25" : "bg-white/[0.04] border-white/10"
+      }`}>
+        <div className="min-w-0">
+          <div className={`text-xs font-semibold truncate ${isLight ? "text-black" : "text-white"}`}>{item.title}</div>
+          <div className={`text-[10px] uppercase tracking-wider ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+            {item.format.toUpperCase()}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(item.format === "docs" || item.format === "ppt") && (
+            <button
+              type="button"
+              onClick={() => setPreviewOpen((p) => !p)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                isLight
+                  ? "bg-white hover:bg-slate-100 text-black border border-violet-500/30"
+                  : "bg-white/[0.07] hover:bg-white/15 text-slate-200"
+              }`}
+            >
+              {previewOpen ? "Hide" : "Preview"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-md cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {buttonLabel}
+          </button>
+        </div>
+      </div>
+
+      {previewOpen && item.format === "docs" && item.htmlBody && (
+        <div
+          className="rounded-xl bg-white text-slate-900 p-4 max-h-64 overflow-y-auto text-xs border border-white/15"
+          dangerouslySetInnerHTML={{ __html: item.htmlBody }}
+        />
+      )}
+
+      {previewOpen && item.format === "ppt" && item.slides && (
+        <div className="space-y-2 max-h-64 overflow-y-auto">
+          {item.slides.map((s, idx) => (
+            <div key={idx} className="rounded-xl bg-[#080d1b] border border-violet-500/30 p-3">
+              <div className="text-[10px] font-bold text-cyan-300 mb-1">SLIDE {idx + 1}</div>
+              <div className="text-xs font-bold text-white mb-1">{s.title}</div>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-300">
+                {(s.bullets || []).map((b, bi) => (
+                  <li key={bi}>{b}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InvoiceDownloadCard({ invoices, isLight = false }: { invoices: InvoiceItem[]; isLight?: boolean }) {
+  const handleDownload = async (inv: InvoiceItem) => {
+    if (inv.pdf_url && inv.pdf_url.startsWith("http")) {
+      window.open(inv.pdf_url, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    const res = await fetch("/api/corebase/invoice-pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(inv),
+    });
+
+    const html = await res.text();
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 w-full min-w-[260px]">
+      {invoices.map((inv) => (
+        <div
+          key={inv.id || inv.invoice_number}
+          className={`border rounded-xl p-3.5 flex flex-col gap-2.5 ${
+            isLight ? "bg-slate-50 border-indigo-500/25" : "bg-white/[0.04] border-white/10"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`p-2 rounded-lg border shrink-0 ${
+                isLight
+                  ? "bg-violet-100 text-violet-700 border-violet-300"
+                  : "bg-violet-500/15 text-violet-300 border-violet-500/30"
+              }`}>
+                <FileText className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className={`text-sm font-semibold truncate ${isLight ? "text-black" : "text-white"}`}>
+                  {inv.client_name}
+                </p>
+                <p className={`text-xs ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+                  #{inv.invoice_number}
+                </p>
+              </div>
+            </div>
+            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md border shrink-0 ${
+              isLight
+                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+            }`}>
+              {inv.status}
+            </span>
+          </div>
+
+          <div className={`flex items-center justify-between pt-2 border-t ${
+            isLight ? "border-indigo-500/15" : "border-white/5"
+          }`}>
+            <span className={`text-sm font-bold ${isLight ? "text-violet-800" : "text-cyan-300"}`}>
+              ₹{Number(inv.amount || 0).toLocaleString("en-IN")}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleDownload(inv)}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white transition-opacity"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download PDF
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function EmailPreviewCard({
   to,
@@ -26,6 +467,7 @@ function EmailPreviewCard({
   onSend,
   onEdit,
   onCancel,
+  isLight = false,
 }: {
   to: string;
   subject: string;
@@ -33,32 +475,37 @@ function EmailPreviewCard({
   onSend: () => void;
   onEdit: () => void;
   onCancel: () => void;
+  isLight?: boolean;
 })
 
 {
   return (
-    <div className="bg-slate-800 border border-cyan-900/30 rounded-2xl p-4 w-full">
+    <div className={`border rounded-2xl p-4 w-full ${
+      isLight ? "bg-white border-indigo-500/30 shadow-sm" : "bg-slate-800 border-cyan-900/30"
+    }`}>
       <div className="mb-3">
-        <p className="text-xs text-slate-400">
+        <p className={`text-xs ${isLight ? "text-slate-700" : "text-slate-400"}`}>
           TO
         </p>
 
-        <p className="text-white">
+        <p className={isLight ? "text-black font-medium" : "text-white"}>
           {to}
         </p>
       </div>
 
       <div className="mb-3">
-        <p className="text-xs text-slate-400">
+        <p className={`text-xs ${isLight ? "text-slate-700" : "text-slate-400"}`}>
           SUBJECT
         </p>
 
-        <p className="text-cyan-400 font-semibold">
+        <p className={`font-semibold ${isLight ? "text-violet-800" : "text-cyan-400"}`}>
           {subject}
         </p>
       </div>
 
-<div className="bg-slate-900 rounded-xl p-3 text-sm text-slate-200 whitespace-pre-wrap max-h-[250px] overflow-y-auto">
+<div className={`rounded-xl p-3 text-sm whitespace-pre-wrap max-h-[250px] overflow-y-auto border ${
+  isLight ? "bg-slate-50 border-indigo-500/20 text-black" : "bg-slate-900 border-transparent text-slate-200"
+}`}>
   {body}
 </div>
 
@@ -88,16 +535,490 @@ function EmailPreviewCard({
   );
 }
 
-export default function CoreX() {
+export default function CoreX({
+  embedded = false,
+  onClose,
+  uiScale,
+  externalToken,
+  externalUser,
+  theme = "dark",
+  onToggleTheme,
+}: {
+  embedded?: boolean;
+  onClose?: () => void;
+  uiScale?: number;
+  externalToken?: string;
+  externalUser?: any;
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
+}) {
+const [themeOverride, setThemeOverride] = useState<"light" | "dark" | null>(null);
+const prevThemeRef = useRef<"light" | "dark">(theme);
+const effectiveTheme = onToggleTheme ? theme : (themeOverride ?? theme);
+const isLight = effectiveTheme === "light";
+
+useEffect(() => {
+  if (onToggleTheme) return;
+  try {
+    const saved = localStorage.getItem("corex_theme_override");
+    if (saved === "light" || saved === "dark") {
+      setThemeOverride(saved);
+    }
+  } catch {}
+}, [onToggleTheme]);
+
+useEffect(() => {
+  if (prevThemeRef.current !== theme) {
+    prevThemeRef.current = theme;
+    if (!onToggleTheme) {
+      setThemeOverride(null);
+      try {
+        localStorage.removeItem("corex_theme_override");
+      } catch {}
+    }
+  }
+}, [theme, onToggleTheme]);
+
+const toggleCorexTheme = () => {
+  if (onToggleTheme) {
+    onToggleTheme();
+    return;
+  }
+  const nextTheme: "light" | "dark" = isLight ? "dark" : "light";
+  setThemeOverride(nextTheme);
+  try {
+    localStorage.setItem("corex_theme_override", nextTheme);
+  } catch {}
+};
 const [mounted, setMounted] = useState(false);
 const [input, setInput] = useState("");
 const [showScrollButton, setShowScrollButton] = useState(false);
 const messagesEndRef = useRef<HTMLDivElement>(null);
 const messagesContainerRef = useRef<HTMLDivElement>(null);
+const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+useEffect(() => {
+  const el = inputRef.current;
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+}, [input]);
 const [loading, setLoading] = useState(false);
 const [voiceMode, setVoiceMode] = useState(false);
+const [listening, setListening] = useState(false);
+const [transcribing, setTranscribing] = useState(false);
+const [voiceError, setVoiceError] = useState<string | null>(null);
+const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+const mediaStreamRef = useRef<MediaStream | null>(null);
+const audioChunksRef = useRef<Blob[]>([]);
+const livePreviewRecRef = useRef<any>(null);
+const livePreviewTextRef = useRef<string>("");
+const voiceCancelledRef = useRef<boolean>(false);
+const listeningRef = useRef<boolean>(false);
+const voiceSessionRef = useRef<number>(0);
 const [showEmailEditor, setShowEmailEditor] =
   useState(false);
+const [isFullScreen, setIsFullScreen] = useState(!embedded);
+const [showSidebarMenu, setShowSidebarMenu] = useState(false);
+const [activeAdminModal, setActiveAdminModal] = useState<"profile" | "settings" | "help" | null>(null);
+const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+const [liveSteps, setLiveSteps] = useState<ThinkingStep[]>([]);
+const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
+const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
+const [chats, setChats] = useState<ChatSession[]>([]);
+const [activeChatId, setActiveChatId] = useState<string>("");
+const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+const [dockedSidebarOpen, setDockedSidebarOpen] = useState<boolean>(false);
+const [chatSearch, setChatSearch] = useState<string>("");
+const [storageKey, setStorageKey] = useState<string>("corex_chats_guest");
+const deletedMapRef = useRef<Record<string, number>>({});
+const activeChatIdRef = useRef<string>("");
+const loadingRef = useRef<boolean>(false);
+const storageKeyRef = useRef<string>("corex_chats_guest");
+const abortControllerRef = useRef<AbortController | null>(null);
+const thinkingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+const activeRequestIdRef = useRef<number>(0);
+
+const abortActiveRequest = () => {
+  activeRequestIdRef.current += 1;
+  if (abortControllerRef.current) {
+    try {
+      abortControllerRef.current.abort();
+    } catch {}
+    abortControllerRef.current = null;
+  }
+  if (thinkingTimerRef.current) {
+    clearInterval(thinkingTimerRef.current);
+    thinkingTimerRef.current = null;
+  }
+  setLoading(false);
+  setLiveSteps([]);
+  setThinkingElapsedMs(0);
+};
+const [selectedFiles, setSelectedFiles] = useState<AttachmentData[]>([]);
+const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
+const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+useEffect(() => {
+  if (!lightboxImage) return;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") setLightboxImage(null);
+  };
+  window.addEventListener("keydown", onKey);
+  return () => window.removeEventListener("keydown", onKey);
+}, [lightboxImage]);
+
+const makeCompactThumbnail = (dataUrl: string): Promise<string> =>
+  new Promise((resolve) => {
+    if (dataUrl.length <= 160000) {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.78));
+          return;
+        }
+      } catch {}
+      resolve(dataUrl);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
+const processUploadedFile = (file: File) => {
+  const mime = file.type || "application/octet-stream";
+  const isTextLike =
+    mime.startsWith("text/") ||
+    /\.(txt|csv|json|md|log)$/i.test(file.name);
+
+  if (isTextLike) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const textContent = String(reader.result || "");
+      const base64 = btoa(unescape(encodeURIComponent(textContent)));
+      setSelectedFiles((prev) =>
+        [
+          ...prev,
+          {
+            name: file.name,
+            mimeType: mime || "text/plain",
+            data: base64,
+            textContent,
+          },
+        ].slice(0, 6)
+      );
+    };
+    reader.readAsText(file);
+  } else {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || "");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const previewUrl = mime.startsWith("image/")
+        ? await makeCompactThumbnail(dataUrl)
+        : undefined;
+      setSelectedFiles((prev) =>
+        [
+          ...prev,
+          {
+            name: file.name,
+            mimeType: mime,
+            data: base64,
+            previewUrl,
+          },
+        ].slice(0, 6)
+      );
+    };
+    reader.readAsDataURL(file);
+  }
+};
+
+const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const files = Array.from(e.target.files || []);
+  for (const file of files.slice(0, 6)) {
+    processUploadedFile(file);
+  }
+  e.target.value = "";
+};
+
+const copyMessage = async (text: string, idx: number) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    setCopiedIndex(idx);
+    setTimeout(() => setCopiedIndex(null), 1600);
+  } catch {}
+};
+
+const handleMessageFeedback = (idx: number, rating: "up" | "down") => {
+  setMessages((prev) =>
+    prev.map((m, i) =>
+      i === idx ? { ...m, feedback: m.feedback === rating ? undefined : rating } : m
+    )
+  );
+};
+
+const [editingUserIdx, setEditingUserIdx] = useState<number | null>(null);
+const [editingUserText, setEditingUserText] = useState<string>("");
+
+const handleEditUserSubmit = async (userIdx: number) => {
+  const trimmed = editingUserText.trim();
+  if (!trimmed || loading) return;
+  const targetMsg = messages[userIdx];
+  if (!targetMsg || targetMsg.role !== "user") return;
+  const updatedUserMsg: Message = { ...targetMsg, text: trimmed };
+  const baseMessages = [...messages.slice(0, userIdx), updatedUserMsg];
+  setEditingUserIdx(null);
+  setEditingUserText("");
+  await sendMessage(trimmed, { replaceFromIndex: userIdx + 1, baseMessages });
+};
+
+const handleRegenerate = async (assistantIdx: number) => {
+  if (loading) return;
+  let userText = "";
+  let userIdx = -1;
+  for (let i = assistantIdx - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user" && messages[i]?.text) {
+      userText = messages[i].text;
+      userIdx = i;
+      break;
+    }
+  }
+  if (!userText || userIdx < 0) return;
+  const baseMessages = messages.slice(0, userIdx + 1);
+  await sendMessage(userText, { replaceFromIndex: assistantIdx, baseMessages });
+};
+
+function sanitizeChatsForStorage(list: ChatSession[]): ChatSession[] {
+  return list.slice(0, 40).map((c) => ({
+    ...c,
+    messages: (c.messages || []).map((m) => ({
+      ...m,
+      attachment: m.attachment
+        ? {
+            name: m.attachment.name,
+            mimeType: m.attachment.mimeType,
+            ...(m.attachment.previewUrl && m.attachment.previewUrl.length <= 220000
+              ? { previewUrl: m.attachment.previewUrl }
+              : {}),
+          }
+        : undefined,
+      attachments: Array.isArray(m.attachments)
+        ? m.attachments.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            ...(a.previewUrl && a.previewUrl.length <= 220000
+              ? { previewUrl: a.previewUrl }
+              : {}),
+          }))
+        : undefined,
+    })),
+  }));
+}
+
+const resetChat = () => {
+  abortActiveRequest();
+  const newId = makeChatId();
+  setActiveChatId(newId);
+  setMessages([]);
+  setExpandedThinking({});
+  setEditingUserIdx(null);
+  setEditingUserText("");
+  if (typeof window !== "undefined" && window.innerWidth < 768) {
+    setSidebarOpen(false);
+  }
+  setDockedSidebarOpen(false);
+  setTimeout(() => inputRef.current?.focus(), 60);
+};
+
+const selectChat = (id: string) => {
+  const found = chats.find((c) => c.id === id);
+  if (!found) return;
+  abortActiveRequest();
+  setActiveChatId(found.id);
+  setMessages(found.messages || []);
+  setExpandedThinking({});
+  setEditingUserIdx(null);
+  setEditingUserText("");
+  if (typeof window !== "undefined" && window.innerWidth < 768) {
+    setSidebarOpen(false);
+  }
+  setDockedSidebarOpen(false);
+  setTimeout(() => inputRef.current?.focus(), 60);
+};
+
+const [menuChatId, setMenuChatId] = useState<string | null>(null);
+const [projectMenuChatId, setProjectMenuChatId] = useState<string | null>(null);
+
+useEffect(() => {
+  if (!showSidebarMenu && !menuChatId && !projectMenuChatId) return;
+  const handleOutsideClick = (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.("[data-corex-menu]")) return;
+    setShowSidebarMenu(false);
+    setMenuChatId(null);
+    setProjectMenuChatId(null);
+  };
+  const handleEsc = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      setShowSidebarMenu(false);
+      setMenuChatId(null);
+      setProjectMenuChatId(null);
+    }
+  };
+  document.addEventListener("mousedown", handleOutsideClick);
+  document.addEventListener("keydown", handleEsc);
+  return () => {
+    document.removeEventListener("mousedown", handleOutsideClick);
+    document.removeEventListener("keydown", handleEsc);
+  };
+}, [showSidebarMenu, menuChatId, projectMenuChatId]);
+const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
+const [renameValue, setRenameValue] = useState<string>("");
+const [showArchived, setShowArchived] = useState<boolean>(false);
+const [shareToast, setShareToast] = useState<string | null>(null);
+
+const PROJECT_OPTIONS = ["General", "Leads & Sales", "HRMS", "Finance & GST", "Documents"];
+
+const mergeChatListsClient = (
+  cloudChats: ChatSession[],
+  localChats: ChatSession[],
+  deletedMap: Record<string, number>
+): ChatSession[] => {
+  const byId = new Map<string, ChatSession>();
+  for (const c of cloudChats) {
+    if (c?.id) byId.set(c.id, c);
+  }
+  for (const c of localChats) {
+    if (!c?.id) continue;
+    const existing = byId.get(c.id);
+    if (!existing) {
+      byId.set(c.id, c);
+      continue;
+    }
+    const cUpdated = c.updatedAt || 0;
+    const eUpdated = existing.updatedAt || 0;
+    if (cUpdated > eUpdated || (cUpdated === eUpdated && (c.messages?.length || 0) > (existing.messages?.length || 0))) {
+      byId.set(c.id, c);
+    }
+  }
+  return Array.from(byId.values())
+    .filter((c) => {
+      const delTs = deletedMap[c.id];
+      return !delTs || (c.updatedAt || 0) > delTs;
+    })
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 40);
+};
+
+const persistChatsList = (updated: ChatSession[], deletedIds: string[] = []) => {
+  const safe = sanitizeChatsForStorage(updated);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(safe));
+  } catch {}
+  if (corebaseToken) {
+    fetch("/api/corex/chats", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${corebaseToken}`,
+      },
+      body: JSON.stringify({
+        chats: safe,
+        deletedIds,
+        deleted: deletedMapRef.current,
+      }),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.deleted && typeof res.deleted === "object") {
+          deletedMapRef.current = res.deleted;
+        }
+      })
+      .catch(() => {});
+  }
+};
+
+const updateChatMeta = (id: string, patch: Partial<ChatSession>) => {
+  const now = Date.now();
+  setChats((prev) => {
+    const updated = prev.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: now } : c));
+    persistChatsList(updated);
+    return updated;
+  });
+};
+
+const shareChat = async (chat: ChatSession) => {
+  const transcript = (chat.messages || [])
+    .map((m) => `${m.role === "user" ? "You" : "CoreX"}: ${m.text}`)
+    .join("\n\n");
+  const shareText = `# ${chat.title}\n\n${transcript}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: chat.title, text: shareText });
+    } else {
+      await navigator.clipboard.writeText(shareText);
+    }
+    setShareToast(`Copied "${chat.title}" to clipboard`);
+    setTimeout(() => setShareToast(null), 2200);
+  } catch {}
+};
+
+const startRenameChat = (chat: ChatSession) => {
+  setRenamingChatId(chat.id);
+  setRenameValue(chat.title);
+  setMenuChatId(null);
+};
+
+const commitRenameChat = (id: string) => {
+  const next = renameValue.trim();
+  if (next) {
+    updateChatMeta(id, { title: next });
+  }
+  setRenamingChatId(null);
+};
+
+const deleteChat = (id: string, e: React.MouseEvent) => {
+  e.stopPropagation();
+  const target = chats.find((c) => c.id === id);
+  if (target?.locked) {
+    setShareToast("Chat is locked. Unlock it first to delete.");
+    setTimeout(() => setShareToast(null), 2200);
+    return;
+  }
+  setMenuChatId(null);
+  deletedMapRef.current[id] = Date.now();
+  setChats((prev) => {
+    const filtered = prev.filter((c) => c.id !== id);
+    persistChatsList(filtered, [id]);
+    if (id === activeChatId) {
+      if (filtered.length > 0) {
+        setActiveChatId(filtered[0].id);
+        setMessages(filtered[0].messages || []);
+      } else {
+        setActiveChatId(makeChatId());
+        setMessages([]);
+      }
+    }
+    return filtered;
+  });
+};
+
+const [corebaseUser, setCorebaseUser] = useState<{
+  id?: string;
+  email?: string;
+  full_name?: string;
+} | null>(null);
+const [corebaseToken, setCorebaseToken] = useState<string>("");
 
 const [editingEmail, setEditingEmail] =
   useState({
@@ -106,12 +1027,7 @@ const [editingEmail, setEditingEmail] =
     body: "",
   });
 
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "assistant",
-      text: "👋 Hi! I'm CoreX Ask me about your Buisness.",
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
 
   const sendEmailFromPreview = async (
   leadName: string,
@@ -119,9 +1035,26 @@ const [editingEmail, setEditingEmail] =
   body: string
 ) => {
   try {
-    const {
-      data: { user },
-    } = await supabaseClient.auth.getUser();
+    const authData = await resOrGetAuth();
+    async function resOrGetAuth() {
+      const token = externalToken || localStorage.getItem("corebase_token") || "";
+      let cbUser: any = externalUser || null;
+      if (!cbUser) {
+        try {
+          cbUser = JSON.parse(localStorage.getItem("corebase_user") || "null");
+        } catch {}
+      }
+      let user: any = null;
+      if (!token) {
+        const authRes = await supabaseClient.auth.getUser();
+        user = authRes?.data?.user || null;
+      }
+      return {
+        token,
+        userId: cbUser?.id || user?.id,
+        userEmail: cbUser?.email || user?.email,
+      };
+    }
 
     const response = await fetch("/api/corex", {
       method: "POST",
@@ -133,18 +1066,43 @@ const [editingEmail, setEditingEmail] =
 Subject: ${subject}
 
 ${body}`,
-        userId: user?.id,
-        userEmail: user?.email,
+        userId: authData.userId,
+        userEmail: authData.userEmail,
+        corebaseToken: authData.token,
       }),
     });
 
-    const data = await response.json();
+    let reply = "";
+    let totalMs = 0;
+    const reader = response.body?.getReader();
+    if (reader) {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === "final") {
+            reply = ev.reply || "";
+            totalMs = ev.totalMs || 0;
+          } else if (ev.type === "error") {
+            throw new Error(ev.error || "CoreX Failed");
+          }
+        }
+      }
+    }
 
     setMessages((prev) => [
       ...prev,
       {
         role: "assistant",
-        text: data.reply,
+        text: reply,
+        thinkingTotalMs: totalMs,
       },
     ]);
   } catch (error) {
@@ -174,26 +1132,294 @@ const cancelEmailPreview = (
   );
 };
 
-  const {
-    transcript,
-    listening,
-    resetTranscript,
-    browserSupportsSpeechRecognition,
-  } = useSpeechRecognition();
-
   useEffect(() => {
     setMounted(true);
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+    const savedToken = localStorage.getItem("corebase_token") || "";
+    setCorebaseToken(savedToken);
+    let parsedUser: any = null;
+    try {
+      parsedUser = JSON.parse(localStorage.getItem("corebase_user") || "null");
+      setCorebaseUser(parsedUser);
+    } catch {
+      setCorebaseUser(null);
+    }
+
+    if (!savedToken) {
+      supabaseClient.auth.getSession().then(({ data }) => {
+        const session = data?.session;
+        if (session?.access_token && session.user) {
+          const u = session.user;
+          const normalized = {
+            id: u.id,
+            email: u.email,
+            full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+          };
+          localStorage.setItem("corebase_token", session.access_token);
+          localStorage.setItem("corebase_user", JSON.stringify(normalized));
+          setCorebaseToken(session.access_token);
+          setCorebaseUser(normalized);
+          const idKey = `corex_chats_${(u.email || u.id).toLowerCase()}`;
+          setStorageKey(idKey);
+          storageKeyRef.current = idKey;
+        }
+      });
+    }
+
+    const userIdentity = (parsedUser?.email || parsedUser?.id || "guest").toLowerCase();
+    const key = `corex_chats_${userIdentity}`;
+    setStorageKey(key);
+    storageKeyRef.current = key;
+
+    let localChats: ChatSession[] = [];
+    try {
+      const savedChats: ChatSession[] = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(savedChats) && savedChats.length > 0) {
+        localChats = savedChats;
+        setChats(savedChats);
+      }
+    } catch {}
+
+    // Cloud sync merge verified by Bearer token
+    if (savedToken) {
+      fetch("/api/corex/chats", {
+        headers: { Authorization: `Bearer ${savedToken}` },
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          if (res?.deleted && typeof res.deleted === "object") {
+            deletedMapRef.current = { ...deletedMapRef.current, ...res.deleted };
+          }
+          const cloudChats: ChatSession[] = Array.isArray(res?.chats) ? res.chats : [];
+          if (cloudChats.length > 0 || localChats.length > 0 || Object.keys(deletedMapRef.current).length > 0) {
+            const merged = mergeChatListsClient(cloudChats, localChats, deletedMapRef.current);
+            setChats(merged);
+            try {
+              localStorage.setItem(key, JSON.stringify(sanitizeChatsForStorage(merged)));
+            } catch {}
+            // Push merged state back if local had newer/extra chats
+            if (localChats.length > 0) {
+              fetch("/api/corex/chats", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${savedToken}`,
+                },
+                body: JSON.stringify({
+                  chats: sanitizeChatsForStorage(merged),
+                  deleted: deletedMapRef.current,
+                }),
+              }).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    setActiveChatId(makeChatId());
+    setMessages([]);
+    setTimeout(() => inputRef.current?.focus(), 100);
   }, []);
+
+  // Reactively switch CoreX session when CoreBase account changes (logout / login as another user)
+  useEffect(() => {
+    if (!mounted || externalToken === undefined) return;
+    if (externalToken === corebaseToken) return;
+
+    setCorebaseToken(externalToken);
+    if (externalUser) {
+      const normalizedUser = {
+        id: String(externalUser.id || ""),
+        full_name: externalUser.full_name || externalUser.email?.split("@")[0] || "User",
+        email: externalUser.email || "",
+      };
+      setCorebaseUser(normalizedUser);
+      const identity = (normalizedUser.email || normalizedUser.id || "guest").toLowerCase();
+      const key = `corex_chats_${identity}`;
+      setStorageKey(key);
+      storageKeyRef.current = key;
+      try {
+        const saved: ChatSession[] = JSON.parse(localStorage.getItem(key) || "[]");
+        setChats(Array.isArray(saved) ? saved : []);
+      } catch {
+        setChats([]);
+      }
+    } else {
+      setCorebaseUser(null);
+      setStorageKey("corex_chats_guest");
+      storageKeyRef.current = "corex_chats_guest";
+      setChats([]);
+    }
+    setActiveChatId(makeChatId());
+    setMessages([]);
+  }, [externalToken, externalUser, mounted, corebaseToken]);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  // Real-time multi-device & multi-tab sync (laptop, desktop, mobile, tablet)
+  useEffect(() => {
+    if (!mounted || !corebaseToken) return;
+
+    let cancelled = false;
+    const syncFromCloud = async () => {
+      if (cancelled || loadingRef.current) return;
+      try {
+        const res = await fetch("/api/corex/chats", {
+          headers: { Authorization: `Bearer ${corebaseToken}` },
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || loadingRef.current) return;
+
+        if (data?.deleted && typeof data.deleted === "object") {
+          deletedMapRef.current = { ...deletedMapRef.current, ...data.deleted };
+        }
+        const cloudChats: ChatSession[] = Array.isArray(data?.chats) ? data.chats : [];
+        if (!data?.synced) return;
+
+        setChats((prev) => {
+          const merged = mergeChatListsClient(cloudChats, prev, deletedMapRef.current);
+          const safe = sanitizeChatsForStorage(merged);
+          try {
+            localStorage.setItem(storageKeyRef.current, JSON.stringify(safe));
+          } catch {}
+
+          // If current open chat received newer messages from another device, update it live
+          const currentId = activeChatIdRef.current;
+          if (currentId) {
+            if (deletedMapRef.current[currentId]) {
+              setMessages([]);
+            } else {
+              const cloudMatch = cloudChats.find((c) => c.id === currentId);
+              if (cloudMatch && Array.isArray(cloudMatch.messages)) {
+                setMessages((currMsgs) =>
+                  cloudMatch.messages.length > currMsgs.length ? cloudMatch.messages : currMsgs
+                );
+              }
+            }
+          }
+          return merged;
+        });
+      } catch {}
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        syncFromCloud();
+      }
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === storageKeyRef.current && e.newValue) {
+        try {
+          const parsed: ChatSession[] = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setChats(parsed);
+        } catch {}
+      }
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("storage", onStorage);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        syncFromCloud();
+      }
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("storage", onStorage);
+      clearInterval(interval);
+    };
+  }, [mounted, corebaseToken]);
+
+  useEffect(() => {
+    if (!mounted || !activeChatId || messages.length === 0) return;
+
+    const firstUserMsg = messages.find((m) => m.role === "user")?.text || "New Chat";
+    const autoTitle = generateChatTitle(firstUserMsg);
+
+    setChats((prev) => {
+      const existing = prev.find((c) => c.id === activeChatId);
+      const now = Date.now();
+      let updated: ChatSession[];
+      if (existing) {
+        if (JSON.stringify(existing.messages || []) === JSON.stringify(messages)) {
+          return prev;
+        }
+        updated = prev.map((c) =>
+          c.id === activeChatId
+            ? {
+                ...c,
+                title: c.title && c.title !== "New Chat" ? c.title : autoTitle,
+                updatedAt: now,
+                messages,
+              }
+            : c
+        );
+      } else {
+        updated = [
+          {
+            id: activeChatId,
+            title: autoTitle,
+            createdAt: now,
+            updatedAt: now,
+            messages,
+          },
+          ...prev,
+        ];
+      }
+      updated.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const safe = sanitizeChatsForStorage(updated);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(safe));
+      } catch {}
+      if (corebaseToken) {
+        fetch("/api/corex/chats", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${corebaseToken}`,
+          },
+          body: JSON.stringify({
+            chats: safe,
+            deleted: deletedMapRef.current,
+          }),
+        }).catch(() => {});
+      }
+      return updated;
+    });
+  }, [messages, activeChatId, mounted, storageKey, corebaseToken]);
+
+  const handleLogout = async () => {
+    try {
+      await supabaseClient.auth.signOut();
+    } catch {}
+    localStorage.removeItem("corebase_token");
+    localStorage.removeItem("corebase_user");
+    setCorebaseToken("");
+    setCorebaseUser(null);
+    setStorageKey("corex_chats_guest");
+    setChats([]);
+    setActiveChatId(makeChatId());
+    setMessages([]);
+  };
 
   useEffect(() => {
   scrollToBottom();
 }, [messages]);
-
-  useEffect(() => {
-    if (transcript) {
-      setInput(transcript);
-    }
-  }, [transcript]);
 
   const connectGoogleAccount = async () => {
   try {
@@ -215,50 +1441,133 @@ const cancelEmailPreview = (
   }
 };
 
-  const sendMessage = async (messageText: string) => {
-    if (!messageText.trim()) return;
+  const sendMessage = async (
+    messageText: string,
+    options?: { replaceFromIndex?: number; baseMessages?: Message[] }
+  ) => {
+    voiceSessionRef.current += 1;
+    const attachedList = options?.baseMessages ? [] : selectedFiles;
+    if (!messageText.trim() && attachedList.length === 0) return;
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "user",
-        text: messageText,
-      },
-    ]);
+    const displayText =
+      messageText.trim() ||
+      (attachedList.length === 1
+        ? `Analyze ${attachedList[0].name}`
+        : `Analyze ${attachedList.length} files (${attachedList.map((f) => f.name).join(", ")})`);
+
+    if (options?.baseMessages) {
+      setMessages(options.baseMessages);
+    } else {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "user",
+          text: displayText,
+          attachments:
+            attachedList.length > 0
+              ? attachedList.map((f) => ({
+                  name: f.name,
+                  mimeType: f.mimeType,
+                  previewUrl: f.previewUrl,
+                }))
+              : undefined,
+        },
+      ]);
+    }
+
+    abortActiveRequest();
+    const reqId = ++activeRequestIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setInput("");
+    setSelectedFiles([]);
     setLoading(true);
-
-    try {
-      const {
-        data: { user },
-      } = await supabaseClient.auth.getUser();
-
-      if (!user) {
-        setLoading(false);
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            text: "❌ Please login first.",
-          },
-        ]);
+    setLiveSteps([]);
+    setThinkingElapsedMs(0);
+    const startTime = Date.now();
+    const timer = setInterval(() => {
+      if (activeRequestIdRef.current !== reqId) {
+        clearInterval(timer);
         return;
       }
+      setThinkingElapsedMs(Date.now() - startTime);
+    }, 100);
+    thinkingTimerRef.current = timer;
+
+    try {
+      const token = externalToken || localStorage.getItem("corebase_token") || "";
+      let cbUser: any = externalUser || null;
+      if (!cbUser) {
+        try {
+          cbUser = JSON.parse(localStorage.getItem("corebase_user") || "null");
+        } catch {}
+      }
+
+      let user: any = null;
+      if (!token) {
+        const authRes = await supabaseClient.auth.getUser();
+        user = authRes?.data?.user || null;
+      }
+
+      if (activeRequestIdRef.current !== reqId) return;
+
+      const otherChats = chats.filter((c) => !c.archived && c.id !== activeChatId);
+      const pinnedSummaries = otherChats
+        .filter((c) => c.pinned)
+        .slice(0, 5)
+        .map((c) => {
+          const msgs = (c.messages || [])
+            .slice(-4)
+            .map((m) => `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 180)}`)
+            .join("\n");
+          return `• [PINNED] "${c.title}"${c.project ? ` (${c.project})` : ""}:\n${msgs}`;
+        });
+      const recentSummaries = otherChats
+        .filter((c) => !c.pinned)
+        .slice(0, 8)
+        .map((c) => {
+          const msgs = (c.messages || [])
+            .slice(-2)
+            .map((m) => `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 140)}`)
+            .join("\n");
+          return `• [SAVED] "${c.title}"${c.project ? ` (${c.project})` : ""}:\n${msgs}`;
+        });
+      const savedChatsContext = [...pinnedSummaries, ...recentSummaries].join("\n");
 
       const response = await fetch("/api/corex", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message: messageText,
-          userId: user.id,
-          userEmail: user.email,
+          message: displayText,
+          userId: cbUser?.id || user?.id,
+          userEmail: cbUser?.email || user?.email,
+          corebaseToken: token,
+          chatId: activeChatId,
+          history: (options?.baseMessages ? options.baseMessages.slice(0, -1) : messages)
+            .slice(-12)
+            .map((m) => ({ role: m.role, text: m.text })),
+          savedChatsContext: savedChatsContext || undefined,
+          attachments:
+            attachedList.length > 0
+              ? attachedList.map((a) => ({
+                  name: a.name,
+                  mimeType: a.mimeType,
+                  data: a.data,
+                  textContent: a.textContent,
+                }))
+              : undefined,
         }),
       });
 
+      if (activeRequestIdRef.current !== reqId) return;
+
       if (!response.ok) {
+        clearInterval(timer);
+        thinkingTimerRef.current = null;
         setLoading(false);
         const errorText = await response.text();
 
@@ -274,12 +1583,84 @@ const cancelEmailPreview = (
 
         return;
       }
-      const data = await response.json();
+      let finalReply = "";
+      let totalMs = Date.now() - startTime;
+      let stepsSnapshot: ThinkingStep[] = [];
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error("Empty response stream");
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (activeRequestIdRef.current !== reqId) {
+          try {
+            await reader.cancel();
+          } catch {}
+          return;
+        }
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === "step_start") {
+            stepsSnapshot = [
+              ...stepsSnapshot,
+              { id: ev.id, label: ev.label, status: "running" },
+            ];
+            setLiveSteps(stepsSnapshot);
+          } else if (ev.type === "step_end") {
+            stepsSnapshot = stepsSnapshot.map((s) =>
+              s.id === ev.id
+                ? { ...s, status: "done", durationMs: ev.durationMs }
+                : s
+            );
+            setLiveSteps(stepsSnapshot);
+          } else if (ev.type === "final") {
+            finalReply = ev.reply || "";
+            totalMs = ev.totalMs || Date.now() - startTime;
+          } else if (ev.type === "error") {
+            throw new Error(ev.error || "CoreX Failed");
+          }
+        }
+      }
+
+      if (activeRequestIdRef.current !== reqId) return;
+
+      clearInterval(timer);
+      thinkingTimerRef.current = null;
+
+      const data = { reply: finalReply };
 
 console.log("RAW REPLY:", data.reply);
 
 try {
-  const parsed = JSON.parse(data.reply);
+  const cleanedReply = String(data.reply || "")
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  let parsed: any = null;
+  try {
+    parsed = JSON.parse(cleanedReply);
+  } catch {
+    if (cleanedReply.includes('"generated_deliverable"') || cleanedReply.includes('"invoice_download"')) {
+      const firstBrace = cleanedReply.indexOf("{");
+      const lastBrace = cleanedReply.lastIndexOf("}");
+      if (firstBrace >= 0 && lastBrace > firstBrace) {
+        parsed = JSON.parse(cleanedReply.slice(firstBrace, lastBrace + 1));
+      }
+    }
+  }
 
   if (parsed.type === "email_preview") {
     setMessages((prev) => [
@@ -292,6 +1673,40 @@ try {
           subject: parsed.subject,
           body: parsed.body,
         },
+        thinkingSteps: stepsSnapshot,
+        thinkingTotalMs: totalMs,
+      },
+    ]);
+
+    setLoading(false);
+    return;
+  }
+
+  if (parsed.type === "invoice_download" && Array.isArray(parsed.invoices)) {
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        text: "",
+        invoiceList: parsed.invoices,
+        thinkingSteps: stepsSnapshot,
+        thinkingTotalMs: totalMs,
+      },
+    ]);
+
+    setLoading(false);
+    return;
+  }
+
+  if (parsed.type === "generated_deliverable" && parsed.format) {
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        text: "",
+        deliverable: parsed as DeliverableItem,
+        thinkingSteps: stepsSnapshot,
+        thinkingTotalMs: totalMs,
       },
     ]);
 
@@ -299,7 +1714,7 @@ try {
     return;
   }
 } catch (err) {
-  console.log("Not an email preview");
+  console.log("Not a structured preview");
 }
 
 setMessages((prev) => [
@@ -307,11 +1722,20 @@ setMessages((prev) => [
   {
     role: "assistant",
     text: data.reply,
+    thinkingSteps: stepsSnapshot,
+    thinkingTotalMs: totalMs,
   },
 ]);
 
 setLoading(false);
-    } catch (error) {
+    } catch (error: any) {
+      clearInterval(timer);
+      if (thinkingTimerRef.current === timer) {
+        thinkingTimerRef.current = null;
+      }
+      if (error?.name === "AbortError" || activeRequestIdRef.current !== reqId) {
+        return;
+      }
       setLoading(false);
 
       console.error(error);
@@ -320,7 +1744,7 @@ setLoading(false);
         ...prev,
         {
           role: "assistant",
-          text: "❌ Network Error",
+          text: `❌ ${error?.message || "Network Error"}`,
         },
       ]);
     }
@@ -331,23 +1755,193 @@ setLoading(false);
   };
 
   useEffect(() => {
-    if (!listening && transcript.trim()) {
-      sendMessage(transcript);
+    return () => {
+      try {
+        livePreviewRecRef.current?.stop();
+        mediaRecorderRef.current?.stop();
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      } catch {}
+    };
+  }, []);
+
+  const startListening = async () => {
+    setVoiceError(null);
+
+    if (listening && mediaRecorderRef.current) {
+      listeningRef.current = false;
+      try {
+        if (livePreviewRecRef.current) {
+          livePreviewRecRef.current.onresult = null;
+          livePreviewRecRef.current.stop();
+        }
+      } catch {}
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {}
+      return;
     }
-  }, [listening, transcript]);
 
-const startListening = () => {
-  setVoiceMode(true);
+    if (transcribing) return;
 
-  resetTranscript();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Audio recording is not supported in this browser. Try Chrome or Edge.");
+      return;
+    }
 
-  SpeechRecognition.startListening({
-    continuous: false,
-    language: "en-US",
-  });
-};
+    try {
+      voiceCancelledRef.current = false;
+      const myVoiceSession = ++voiceSessionRef.current;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      mediaStreamRef.current = stream;
+
+      const preferredMime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      livePreviewTextRef.current = "";
+
+      // Live text preview while speaking (best-effort; Gemini refines on stop)
+      const SpeechRec =
+        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRec) {
+        try {
+          const previewRec = new SpeechRec();
+          previewRec.continuous = true;
+          previewRec.interimResults = true;
+          previewRec.lang = "en-IN";
+          previewRec.onresult = (ev: any) => {
+            if (!listeningRef.current || voiceCancelledRef.current) return;
+            const parts: string[] = [];
+            for (let i = 0; i < ev.results.length; i++) {
+              const t = ev.results[i]?.[0]?.transcript?.trim();
+              if (t) parts.push(t);
+            }
+            const joined = parts.join(" ");
+            if (joined && listeningRef.current && !voiceCancelledRef.current) {
+              livePreviewTextRef.current = joined;
+              setInput(joined);
+            }
+          };
+          previewRec.onerror = () => {};
+          livePreviewRecRef.current = previewRec;
+          previewRec.start();
+        } catch {}
+      }
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          audioChunksRef.current.push(e.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        listeningRef.current = false;
+        setListening(false);
+        try {
+          if (livePreviewRecRef.current) {
+            livePreviewRecRef.current.onresult = null;
+            livePreviewRecRef.current.stop();
+          }
+        } catch {}
+        livePreviewRecRef.current = null;
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+        audioChunksRef.current = [];
+
+        if (voiceCancelledRef.current || voiceSessionRef.current !== myVoiceSession) {
+          voiceCancelledRef.current = false;
+          return;
+        }
+
+        if (blob.size < 500) {
+          const fallback = livePreviewTextRef.current.trim();
+          if (fallback && voiceSessionRef.current === myVoiceSession) {
+            setInput(fallback);
+            setTimeout(() => inputRef.current?.focus(), 40);
+          } else if (!fallback) {
+            setVoiceError("No audio captured. Speak a bit longer before stopping.");
+          }
+          return;
+        }
+
+        setTranscribing(true);
+        try {
+          const fd = new FormData();
+          fd.append("audio", blob, "voice.webm");
+
+          const res = await fetch("/api/corex/transcribe", {
+            method: "POST",
+            body: fd,
+          });
+
+          if (voiceSessionRef.current !== myVoiceSession || voiceCancelledRef.current) return;
+
+          const data = await res.json();
+          const fallback = livePreviewTextRef.current.trim();
+          const text = ((res.ok ? data?.transcript : "") || fallback).trim();
+
+          if (!text) {
+            setVoiceError(data?.error || "Could not hear anything clearly. Please try again.");
+            return;
+          }
+
+          if (voiceSessionRef.current === myVoiceSession) {
+            setInput(text);
+            setTimeout(() => inputRef.current?.focus(), 40);
+          }
+        } catch (err: any) {
+          if (voiceSessionRef.current !== myVoiceSession || voiceCancelledRef.current) return;
+          const fallback = livePreviewTextRef.current.trim();
+          if (fallback) {
+            setInput(fallback);
+            setTimeout(() => inputRef.current?.focus(), 40);
+          } else {
+            setVoiceError(err?.message || "Transcription failed.");
+          }
+        } finally {
+          setTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      listeningRef.current = true;
+      setListening(true);
+      setVoiceMode(true);
+    } catch (err: any) {
+      setListening(false);
+      const name = err?.name || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setVoiceError("Mic permission denied. Allow microphone in browser site settings.");
+      } else if (name === "NotFoundError") {
+        setVoiceError("No microphone found on this device.");
+      } else {
+        setVoiceError(err?.message || "Could not start microphone.");
+      }
+    }
+  };
 const scrollToBottom = () => {
-  messagesEndRef.current?.scrollIntoView({
+  const container = messagesContainerRef.current;
+  if (!container) return;
+  container.scrollTo({
+    top: container.scrollHeight,
     behavior: "smooth",
   });
 };
@@ -370,53 +1964,1063 @@ const handleScroll = () => {
     return null;
   }
 
-  if (!browserSupportsSpeechRecognition) {
-    return (
-      <div className="text-red-500 p-4">
-        Browser does not support speech recognition.
-      </div>
-    );
-  }
-
   return (
-    <div className="relative w-[450px] h-screen bg-[#07111f] border-l border-cyan-900/20 flex flex-col">
-      {/* Header */}
-      <div className="p-5 border-b border-cyan-900/20">
-        <h1 className="text-3xl font-bold text-white">
-          CoreX AI
-        </h1>
+    <div
+      style={!isFullScreen && uiScale && uiScale !== 1 ? { zoom: uiScale } : undefined}
+      className={`${
+        isFullScreen
+          ? "fixed inset-0 z-50 w-full h-[100dvh] flex-row"
+          : embedded
+          ? "relative w-full h-full flex-col"
+          : "relative w-full max-w-[450px] h-full flex-col"
+      } ${
+        isLight
+          ? "bg-slate-50 text-slate-900 border-indigo-500/30 shadow-[0_12px_40px_rgba(15,23,42,0.12)]"
+          : "cx-ambient-bg border-indigo-500/20 shadow-[0_0_50px_rgba(139,92,246,0.18)]"
+      } flex overflow-hidden transition-all duration-300`}
+    >
+      {/* Aurora background */}
+      <div className={`cx-aurora ${isFullScreen ? "w-[30rem] h-[30rem]" : "w-64 h-64"} ${isLight ? "bg-violet-300/25" : "bg-violet-600/20"} -top-24 -left-24`} />
+      <div className={`cx-aurora ${isFullScreen ? "w-[32rem] h-[32rem]" : "w-72 h-72"} ${isLight ? "bg-cyan-300/20" : "bg-cyan-500/10"} bottom-10 -right-24`} style={{ animationDelay: "-7s" }} />
+      {!isLight && (
+        <div className={`cx-aurora ${isFullScreen ? "w-[26rem] h-[26rem]" : "w-56 h-56"} bg-indigo-500/12 top-1/3 left-1/3`} style={{ animationDelay: "-3.5s" }} />
+      )}
+      {/* Gradient top border */}
+      <div className="cx-gradient-bar absolute top-0 left-0 right-0 h-[3px] z-20" />
 
-        <p className="text-cyan-400">
-          Your CRM Assistant
-        </p>
+      {/* Collapsed Mini Icon Rail (ChatGPT-style when sidebar is collapsed in Full mode) */}
+      {isFullScreen && !sidebarOpen && (
+        <aside className="hidden md:flex relative z-20 w-14 shrink-0 h-full bg-[#070b17]/95 backdrop-blur-2xl border-r border-white/[0.08] flex-col items-center justify-between py-4">
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Open sidebar"
+              aria-label="Open sidebar"
+              className="group p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer mb-1 flex items-center justify-center"
+            >
+              <img
+                src="/corex-logo.jpg"
+                alt="CoreX"
+                className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 group-hover:hidden"
+              />
+              <PanelLeft className="h-5 w-5 text-slate-200 hidden group-hover:block" />
+            </button>
+
+            <button
+              type="button"
+              onClick={resetChat}
+              title="New Chat"
+              aria-label="New Chat"
+              className="p-2.5 rounded-xl bg-white/[0.06] hover:bg-violet-500/20 text-slate-200 hover:text-white border border-white/10 transition-colors cursor-pointer"
+            >
+              <SquarePen className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Search chats"
+              aria-label="Search chats"
+              className="p-2.5 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Pinned chats"
+              aria-label="Pinned chats"
+              className="p-2.5 rounded-xl hover:bg-white/10 text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              <Pin className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Recent chats"
+              aria-label="Recent chats"
+              className="p-2.5 rounded-xl hover:bg-white/10 text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Projects & Vault"
+              aria-label="Projects & Vault"
+              className="p-2.5 rounded-xl hover:bg-white/10 text-slate-400 hover:text-violet-300 transition-colors cursor-pointer"
+            >
+              <Library className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveAdminModal("profile")}
+            title={corebaseUser?.email || "Profile"}
+            aria-label="Profile"
+            className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shadow-md hover:scale-105 transition-transform cursor-pointer"
+          >
+            {(corebaseUser?.full_name || corebaseUser?.email || "G")
+              .split(/[\s@.]+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((s) => s[0].toUpperCase())
+              .join("")}
+          </button>
+        </aside>
+      )}
+
+      {/* Left Sidebar (Full Screen & Mobile/Docked ChatGPT/Claude-style History) */}
+      {(isFullScreen ? sidebarOpen : dockedSidebarOpen) && (
+        <>
+          <div
+            onClick={() => (isFullScreen ? setSidebarOpen(false) : setDockedSidebarOpen(false))}
+            className={isFullScreen ? "fixed inset-0 bg-black/60 z-20 md:hidden" : "absolute inset-0 bg-black/60 z-20"}
+          />
+          <aside
+            className={`${
+              isFullScreen ? "fixed md:relative" : "absolute shadow-2xl"
+            } inset-y-0 left-0 z-30 w-72 shrink-0 h-full bg-[#070b17]/95 backdrop-blur-2xl border-r border-white/[0.08] flex flex-col`}
+          >
+          <div className="p-4 pt-5 border-b border-white/[0.07] space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/corex-logo.jpg"
+                  alt="CoreX"
+                  className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40"
+                />
+                <div>
+                  <div className="text-xs font-bold text-white tracking-wide">CoreX Workspace</div>
+                  <div className="text-[10px] text-slate-400">Memory & History</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                  V2.0
+                </span>
+                {isFullScreen && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse sidebar"
+                    aria-label="Collapse sidebar"
+                    className="hidden md:inline-flex p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
+                  >
+                    <PanelLeft className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => (isFullScreen ? setSidebarOpen(false) : setDockedSidebarOpen(false))}
+                  aria-label="Close sidebar"
+                  className={`${
+                    isFullScreen ? "md:hidden" : "cursor-pointer"
+                  } p-1 rounded-lg bg-white/[0.05] text-slate-300 hover:text-white`}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={resetChat}
+              className="w-full flex items-center justify-center gap-2 text-xs font-semibold py-2.5 px-3 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-lg shadow-violet-950/50 transition-all cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              New Chat
+            </button>
+
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={chatSearch}
+                onChange={(e) => setChatSearch(e.target.value)}
+                placeholder="Search chats..."
+                className="w-full bg-white/[0.04] border border-white/[0.08] focus:border-violet-500/50 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none transition-colors"
+              />
+            </div>
+          </div>
+
+          <div
+            onClick={() => {
+              setMenuChatId(null);
+              setProjectMenuChatId(null);
+            }}
+            className="flex-1 overflow-y-auto p-2.5 space-y-1 [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.3)_transparent]"
+          >
+            {shareToast && (
+              <div className="mx-1 mb-2 px-2.5 py-1.5 rounded-lg bg-violet-500/20 border border-violet-500/40 text-[11px] text-violet-200">
+                {shareToast}
+              </div>
+            )}
+            {(() => {
+              const matchesSearch = (c: ChatSession) =>
+                !chatSearch.trim() ||
+                c.title.toLowerCase().includes(chatSearch.trim().toLowerCase()) ||
+                (c.project || "").toLowerCase().includes(chatSearch.trim().toLowerCase());
+
+              const pinnedChats = chats
+                .filter((c) => !c.archived && c.pinned && matchesSearch(c))
+                .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+              const recentChats = chats
+                .filter((c) => !c.archived && !c.pinned && matchesSearch(c))
+                .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+              const renderChatItem = (chat: ChatSession) => {
+                const isActive = chat.id === activeChatId;
+                const isMenuOpen = menuChatId === chat.id;
+                const isRenaming = renamingChatId === chat.id;
+                return (
+                  <div
+                    key={chat.id}
+                    onClick={() => {
+                      if (!isRenaming) selectChat(chat.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !isRenaming) selectChat(chat.id);
+                    }}
+                    className={`relative group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] cursor-pointer transition-colors ${
+                      isActive
+                        ? "bg-white/[0.09] text-white font-medium"
+                        : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="min-w-0 flex-1">
+                        {isRenaming ? (
+                          <input
+                            autoFocus
+                            value={renameValue}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onBlur={() => commitRenameChat(chat.id)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") commitRenameChat(chat.id);
+                              if (e.key === "Escape") setRenamingChatId(null);
+                            }}
+                            className="w-full bg-[#0d1426] border border-violet-500/60 rounded px-1.5 py-0.5 text-xs text-white outline-none"
+                          />
+                        ) : (
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <span className="truncate">{chat.title}</span>
+                            <span className="flex items-center gap-1 shrink-0">
+                              {chat.project && (
+                                <span className="text-[10px] text-violet-300/80 bg-violet-500/10 px-1.5 py-0.5 rounded">
+                                  {chat.project}
+                                </span>
+                              )}
+                              {chat.locked && <Lock className="h-3 w-3 text-amber-400" />}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-corex-menu
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowSidebarMenu(false);
+                        setProjectMenuChatId(null);
+                        setMenuChatId(isMenuOpen ? null : chat.id);
+                      }}
+                      title="Chat options"
+                      aria-label="Chat options"
+                      className={`p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition-all shrink-0 ${
+                        isMenuOpen ? "opacity-100 bg-white/10 text-white" : "opacity-0 group-hover:opacity-100"
+                      }`}
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+
+                    {isMenuOpen && (
+                      <div
+                        data-corex-menu
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-2 top-full mt-1 w-48 rounded-xl bg-[#141926] border border-white/15 p-1.5 shadow-2xl z-50 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateChatMeta(chat.id, { pinned: !chat.pinned });
+                            setMenuChatId(null);
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Pin className="h-3.5 w-3.5" />
+                            {chat.pinned ? "Unpin" : "Pin"}
+                          </span>
+                          <span className="text-[10px] text-slate-500">P</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => startRenameChat(chat)}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Pencil className="h-3.5 w-3.5" />
+                            Rename
+                          </span>
+                          <span className="text-[10px] text-slate-500">R</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            shareChat(chat);
+                            setMenuChatId(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          Share
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateChatMeta(chat.id, { locked: !chat.locked });
+                            setMenuChatId(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                        >
+                          {chat.locked ? <Unlock className="h-3.5 w-3.5 text-amber-300" /> : <Lock className="h-3.5 w-3.5" />}
+                          {chat.locked ? "Unlock" : "Lock"}
+                        </button>
+
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProjectMenuChatId(projectMenuChatId === chat.id ? null : chat.id)
+                            }
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                          >
+                            <span className="flex items-center gap-2">
+                              <FolderInput className="h-3.5 w-3.5" />
+                              Move to project
+                            </span>
+                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                          </button>
+                          {projectMenuChatId === chat.id && (
+                            <div className="mt-1 ml-2 pl-2 border-l border-white/10 space-y-0.5">
+                              {PROJECT_OPTIONS.map((proj) => (
+                                <button
+                                  key={proj}
+                                  type="button"
+                                  onClick={() => {
+                                    updateChatMeta(chat.id, { project: proj });
+                                    setProjectMenuChatId(null);
+                                    setMenuChatId(null);
+                                  }}
+                                  className={`w-full text-left px-2 py-1 rounded-md text-[11px] hover:bg-white/10 ${
+                                    chat.project === proj ? "text-cyan-300 font-semibold" : "text-slate-300"
+                                  }`}
+                                >
+                                  {proj}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateChatMeta(chat.id, { archived: !chat.archived });
+                            setMenuChatId(null);
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Archive className="h-3.5 w-3.5" />
+                            {chat.archived ? "Unarchive" : "Archive"}
+                          </span>
+                          <span className="text-[10px] text-slate-500">A</span>
+                        </button>
+
+                        <div className="my-1 border-t border-white/10" />
+
+                        <button
+                          type="button"
+                          onClick={(e) => deleteChat(chat.id, e)}
+                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg ${
+                            chat.locked
+                              ? "text-slate-500 cursor-not-allowed"
+                              : "text-red-400 hover:bg-red-500/15 hover:text-red-300"
+                          }`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
+              return (
+                <>
+                  {pinnedChats.length > 0 && (
+                    <div className="mb-3">
+                      <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                        <span>Pinned</span>
+                        <span className="text-[10px] text-slate-500">{pinnedChats.length}</span>
+                      </div>
+                      <div className="space-y-0.5">
+                        {pinnedChats.map(renderChatItem)}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                    <span>Recent Chats</span>
+                    <span className="text-[10px] text-slate-500">{recentChats.length}</span>
+                  </div>
+                  {recentChats.length === 0 && pinnedChats.length === 0 ? (
+                    <p className="px-2 py-4 text-xs text-slate-500 text-center">
+                      No saved chats yet. Start a conversation!
+                    </p>
+                  ) : recentChats.length === 0 ? (
+                    <p className="px-2 py-2 text-[11px] text-slate-500">
+                      No unpinned chats
+                    </p>
+                  ) : (
+                    recentChats.map(renderChatItem)
+                  )}
+                </>
+              );
+            })()}
+
+            {chats.some((c) => c.archived) && (
+              <div className="pt-3 mt-2 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setShowArchived((p) => !p)}
+                  className="w-full flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Archive className="h-3 w-3" />
+                    Archived ({chats.filter((c) => c.archived).length})
+                  </span>
+                  {showArchived ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                </button>
+                {showArchived && (
+                  <div className="mt-1 space-y-1">
+                    {chats
+                      .filter((c) => c.archived)
+                      .map((chat) => (
+                        <div
+                          key={chat.id}
+                          onClick={() => selectChat(chat.id)}
+                          className="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-slate-400 hover:bg-white/[0.05] hover:text-white cursor-pointer"
+                        >
+                          <span className="truncate">{chat.title}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateChatMeta(chat.id, { archived: false });
+                            }}
+                            title="Unarchive"
+                            className="text-[10px] text-cyan-300 hover:underline shrink-0"
+                          >
+                            Restore
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div data-corex-menu className="relative p-3 border-t border-white/[0.07] bg-white/[0.02]">
+            {showSidebarMenu && (
+              <div className="absolute left-3 right-3 bottom-full mb-2 rounded-2xl bg-[#141926]/95 backdrop-blur-xl border border-white/15 p-1.5 shadow-2xl z-50 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSidebarMenu(false);
+                    setActiveAdminModal("profile");
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 cursor-pointer"
+                >
+                  <UserCircle className="h-4 w-4 text-slate-300" />
+                  Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSidebarMenu(false);
+                    setActiveAdminModal("settings");
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 cursor-pointer"
+                >
+                  <Settings className="h-4 w-4 text-slate-300" />
+                  Settings
+                </button>
+                <div className="my-1 border-t border-white/10" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSidebarMenu(false);
+                    setActiveAdminModal("help");
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <LifeBuoy className="h-4 w-4 text-slate-300" />
+                    Help
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+                {corebaseToken ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSidebarMenu(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 hover:text-red-300 cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Log out
+                  </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-violet-300"
+                  >
+                    <LogIn className="h-4 w-4" />
+                    Log in
+                  </Link>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMenuChatId(null);
+                setProjectMenuChatId(null);
+                setShowSidebarMenu((p) => !p);
+              }}
+              className="w-full flex items-center justify-between gap-2 rounded-xl p-1.5 hover:bg-white/[0.05] transition-colors text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shrink-0">
+                  {(corebaseUser?.email?.[0] || "G").toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-white truncate">
+                    {corebaseUser?.full_name || corebaseUser?.email?.split("@")[0] || "Guest"}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {corebaseUser?.email || "Not signed in"}
+                  </div>
+                </div>
+              </div>
+              <MoreHorizontal className="h-4 w-4 text-slate-400 shrink-0" />
+            </button>
+          </div>
+        </aside>
+        </>
+      )}
+
+      <div className="flex-1 flex flex-col min-w-0 h-full relative">
+      {messages.length > 0 && (
+        <div className="shrink-0 relative z-30 flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
+          {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) ? (
+            <div className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center gap-1.5`}>
+              <button
+                type="button"
+                onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
+                title="Chat history & sidebar"
+                aria-label="Toggle chat history"
+                className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+                  isLight
+                    ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                    : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
+                }`}
+              >
+                <PanelLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="flex items-center gap-1.5 ml-auto">
+            <button
+              type="button"
+              onClick={toggleCorexTheme}
+              title={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
+              aria-label={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
+              className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+                isLight
+                  ? "bg-white/95 hover:bg-slate-100 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                  : "bg-[#080d1b]/80 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border-white/10 hover:border-amber-400/40"
+              }`}
+            >
+              {isLight ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : (
+                <Sun className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullScreen((prev) => !prev)}
+              title={isFullScreen ? "Exit full screen" : "Open full screen"}
+              aria-label={isFullScreen ? "Exit full screen" : "Open full screen"}
+              className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+                isLight
+                  ? "bg-white/95 hover:bg-violet-50 text-violet-700 hover:text-violet-800 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                  : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-cyan-300 hover:text-cyan-200 border-white/10 hover:border-violet-500/40"
+              }`}
+            >
+              {isFullScreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {onClose && !isFullScreen && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Close CoreX AI"
+                aria-label="Close CoreX AI"
+                className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+                  isLight
+                    ? "bg-white/95 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400 shadow-sm"
+                    : "bg-[#080d1b]/80 hover:bg-red-500/20 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
+                }`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Header (shown before chat starts) */}
+      {messages.length === 0 && (
+      <div
+        className={`backdrop-blur-2xl relative z-10 mt-2.5 rounded-3xl border ${
+          isLight
+            ? "bg-white/95 border-indigo-500/30 shadow-[0_4px_24px_rgba(15,23,42,0.08)]"
+            : "bg-[#080d1b]/85 border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.25)]"
+        } ${
+          isFullScreen ? "w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] md:max-w-2xl mx-auto" : "mx-3.5"
+        }`}
+      >
+        <div className={`${isFullScreen ? "w-full px-3.5 sm:px-5 py-2.5 sm:py-3 gap-3" : "px-3.5 py-2.5 gap-2.5"} flex items-center`}>
+        {isFullScreen && (
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((p) => !p)}
+            title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+            aria-label="Toggle chat history"
+            className={`md:hidden p-2 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+              isLight
+                ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50"
+                : "bg-white/[0.05] hover:bg-white/10 text-slate-200 hover:text-white border-white/10"
+            }`}
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
+          title="Toggle chat history"
+          aria-label="Toggle chat history"
+          className="cx-logo-ring shrink-0 cursor-pointer transition-transform active:scale-95"
+        >
+          <img
+            src="/corex-logo.jpg"
+            alt="CoreX AI logo"
+            className={`${isFullScreen ? "w-10 h-10 sm:w-11 sm:h-11" : "w-11 h-11"} rounded-full object-cover`}
+          />
+        </button>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className={`${isFullScreen ? "text-lg sm:text-xl" : "text-base sm:text-lg"} font-bold bg-gradient-to-r ${
+              isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
+            } bg-clip-text text-transparent leading-tight truncate`}>
+              CoreX AI
+            </h1>
+            <span className={`${isFullScreen ? "hidden sm:inline-flex text-[10px] px-2 py-0.5" : "text-[9px] px-1.5 py-0.5"} font-bold uppercase tracking-wider rounded-md border shrink-0 ${
+              isLight
+                ? "bg-gradient-to-r from-violet-100 to-cyan-100 text-violet-900 border-violet-400"
+                : "bg-gradient-to-r from-violet-500/25 to-cyan-500/25 text-cyan-200 border-cyan-400/30"
+            }`}>
+              PRO
+            </span>
+          </div>
+          <div className="flex items-center gap-2 mt-0.5 min-w-0">
+            <p className={`text-[11px] sm:text-xs font-medium truncate ${isLight ? "text-slate-800" : "text-slate-400"}`}>
+              Study · Code · Business · Research
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleCorexTheme}
+            title={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
+            aria-label={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
+            className={`flex items-center justify-center font-medium rounded-xl border transition-all cursor-pointer ${
+              isLight
+                ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50"
+                : "bg-white/[0.05] hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border-white/10 hover:border-amber-400/40"
+            } ${
+              isFullScreen ? "p-2 sm:p-2.5" : "p-2"
+            }`}
+          >
+            {isLight ? (
+              <Moon className={isFullScreen ? "h-4 w-4" : "h-3.5 w-3.5"} />
+            ) : (
+              <Sun className={isFullScreen ? "h-4 w-4" : "h-3.5 w-3.5"} />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullScreen((prev) => !prev)}
+            title={isFullScreen ? "Exit full screen" : "Open full screen"}
+            aria-label={isFullScreen ? "Exit full screen" : "Open full screen"}
+            className={`flex items-center justify-center font-medium rounded-xl border transition-all cursor-pointer ${
+              isLight
+                ? "bg-slate-100 hover:bg-violet-50 text-violet-700 hover:text-violet-800 border-violet-500/30 hover:border-violet-500/50"
+                : "bg-white/[0.05] hover:bg-violet-500/20 text-slate-200 hover:text-violet-100 border-white/10 hover:border-violet-500/40"
+            } ${
+              isFullScreen ? "p-2 sm:p-2.5" : "p-2"
+            }`}
+          >
+            {isFullScreen ? (
+              <Minimize2 className={`h-4 w-4 ${isLight ? "text-violet-700" : "text-cyan-300"}`} />
+            ) : (
+              <Maximize2 className={`h-3.5 w-3.5 ${isLight ? "text-violet-700" : "text-cyan-300"}`} />
+            )}
+          </button>
+          {corebaseToken ? (
+            !embedded && (
+            <button
+              onClick={handleLogout}
+              title={`Signed in as ${corebaseUser?.email || "CoreBase user"}`}
+              className={`flex items-center gap-1.5 font-medium rounded-xl border transition-all cursor-pointer ${
+                isLight
+                  ? "bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400"
+                  : "bg-white/[0.05] hover:bg-red-500/15 text-slate-200 hover:text-red-300 border-white/10 hover:border-red-500/30"
+              } ${
+                isFullScreen ? "p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm" : "px-2.5 py-1.5 text-xs"
+              }`}
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+            )
+          ) : (
+            <Link
+              href="/login"
+              className={`flex items-center gap-1.5 font-medium rounded-xl bg-gradient-to-r from-violet-600/80 to-cyan-500/80 hover:from-violet-600 hover:to-cyan-500 text-white shadow-md shadow-violet-950/40 transition-all ${
+                isFullScreen ? "px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm" : "px-3 py-1.5 text-xs"
+              }`}
+            >
+              <LogIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              Login
+            </Link>
+          )}
+          {onClose && !isFullScreen && (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close CoreX AI"
+              aria-label="Close CoreX AI"
+              className={`flex items-center justify-center p-2 rounded-xl border transition-all cursor-pointer ${
+                isLight
+                  ? "bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400"
+                  : "bg-white/[0.05] hover:bg-red-500/15 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
+              }`}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        </div>
       </div>
+      )}
 
       {/* Messages */}
       <div
   ref={messagesContainerRef}
   onScroll={handleScroll}
-  className="flex-1 overflow-y-auto p-5 space-y-4"
+  className="relative z-10 flex-1 overflow-y-auto p-3 sm:p-4 pb-2 sm:pb-3 rounded-b-3xl flex flex-col [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.4)_transparent]"
 >
+        <div className={`${isFullScreen ? "max-w-4xl mx-auto w-full pt-4 sm:pt-8" : "pt-8"} space-y-4`}>
+        {messages.length === 0 && (
+          <div className="cx-fade-up py-1 sm:py-2 text-center flex flex-col items-center">
+            {chats.length === 0 ? (
+              <div className="w-full max-w-2xl text-left py-2 sm:py-4 mb-4 sm:mb-2 px-1">
+                <h2 className={`text-xl sm:text-2xl font-semibold tracking-tight mb-3 ${isLight ? "text-black" : "text-white"}`}>
+                  Welcome{corebaseUser?.full_name ? `, ${corebaseUser.full_name}` : ""}! I&apos;m CoreX.
+                </h2>
+                <p className={`text-sm sm:text-[15px] leading-relaxed mb-3 ${isLight ? "text-black" : "text-slate-300"}`}>
+                  Bring me anything — study concepts, coding problems, business ideas, deep research, or files to analyze. We&apos;ll figure it out together.
+                </p>
+                <p className={`text-sm sm:text-[15px] font-medium mb-4 ${isLight ? "text-black" : "text-slate-300"}`}>
+                  Where do you want to start?
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    { title: "📚 Study & Explain", prompt: "Explain how transformers & attention work in simple terms with an example" },
+                    { title: "💻 Code & Debug", prompt: "Write a clean TypeScript debounce hook with cleanup and usage example" },
+                    { title: "🚀 Business Strategy", prompt: "Help me build a go-to-market plan for a new SaaS product in India" },
+                    { title: "🔎 Deep Research", prompt: "Do deep research on top AI developer tools and trends right now" },
+                  ].map((item) => (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => sendMessage(item.prompt)}
+                      className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${
+                        isLight
+                          ? "bg-white hover:bg-violet-50 border-indigo-500/25 text-slate-900 shadow-xs"
+                          : "bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold mb-1">{item.title}</div>
+                      <div className={`text-[11px] line-clamp-2 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
+                        {item.prompt}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className={`inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-widest rounded-full px-3 py-1 mb-3.5 border ${
+                  isLight
+                    ? "text-violet-900 bg-violet-100 border-violet-400"
+                    : "text-violet-300 bg-violet-500/10 border-violet-500/30"
+                }`}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  CoreX Intelligent Assistant
+                </div>
+                <h2 className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
+                  isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
+                } bg-clip-text text-transparent mb-3`}>
+                  {corebaseUser?.full_name
+                    ? `Good to see you, ${corebaseUser.full_name.split(" ")[0]}`
+                    : "What are we working on today?"}
+                </h2>
+                <p className={`${isFullScreen ? "text-xs sm:text-base max-w-xl" : "text-xs max-w-xs"} ${isLight ? "text-slate-800 font-medium" : "text-slate-400"} mb-4 sm:mb-6 mx-auto`}>
+                  Ask anything — study, coding, business, research, or generate PDFs, PPTs, Docs, and images.
+                </p>
+              </>
+            )}
+          </div>
+        )}
         {messages.map((msg, index) => (
           <div
             key={index}
             className={
               msg.role === "user"
-                ? "flex justify-end"
-                : "flex"
+                ? "flex flex-col items-end cx-fade-up group"
+                : "flex items-start gap-2.5 cx-fade-up group"
             }
           >
+            {msg.role === "assistant" && (
+              <img
+                src="/corex-logo.jpg"
+                alt="CoreX"
+                className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 mt-1 shrink-0"
+              />
+            )}
+            {msg.role === "user" && editingUserIdx === index ? (
+              <div
+                className={`w-full max-w-[85%] rounded-2xl border p-3 shadow-md ${
+                  isLight
+                    ? "bg-white border-indigo-500/35 text-black"
+                    : "bg-[#0d1426] border-violet-500/40 text-white"
+                }`}
+              >
+                <textarea
+                  value={editingUserText}
+                  onChange={(e) => setEditingUserText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleEditUserSubmit(index);
+                    } else if (e.key === "Escape") {
+                      setEditingUserIdx(null);
+                      setEditingUserText("");
+                    }
+                  }}
+                  rows={2}
+                  autoFocus
+                  className={`w-full resize-none bg-transparent text-sm outline-none ${
+                    isLight ? "text-black placeholder:text-slate-600" : "text-white placeholder:text-slate-400"
+                  }`}
+                />
+                <div className="mt-2 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingUserIdx(null);
+                      setEditingUserText("");
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      isLight
+                        ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300"
+                        : "bg-white/5 hover:bg-white/10 text-slate-300 border-white/10"
+                    }`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleEditUserSubmit(index)}
+                    disabled={!editingUserText.trim() || loading}
+                    className="px-3 py-1 rounded-lg text-xs font-medium bg-gradient-to-r from-violet-600 to-cyan-500 text-white hover:opacity-95 disabled:opacity-40 transition-opacity cursor-pointer"
+                  >
+                    Save &amp; Send
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div
   className={
-    msg.emailPreview
+    msg.emailPreview || msg.invoiceList
       ? "max-w-[95%]"
       : msg.role === "user"
-      ? "bg-cyan-600 rounded-2xl p-4 max-w-[85%]"
-      : "bg-slate-800 rounded-2xl p-4 max-w-[85%]"
+      ? "bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white ring-1 ring-white/15 rounded-3xl rounded-br-md px-4 py-3 max-w-[85%] min-w-0 break-words shadow-lg shadow-violet-950/25"
+      : isLight
+      ? "relative bg-white border border-indigo-500/25 text-black rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-sm"
+      : "relative bg-white/[0.035] backdrop-blur-xl border border-white/[0.08] rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
   }
 >
-  {msg.emailPreview ? (
+  {msg.role === "assistant" && !msg.emailPreview && !msg.invoiceList && msg.text && (
+    <button
+      type="button"
+      onClick={() => copyMessage(msg.text, index)}
+      title="Copy response"
+      aria-label="Copy response"
+      className={`opacity-0 group-hover:opacity-100 transition-opacity absolute top-2 right-2 p-1 rounded-md cursor-pointer ${
+        isLight
+          ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-black"
+          : "bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white"
+      }`}
+    >
+      {copiedIndex === index ? (
+        <Check className={`h-3.5 w-3.5 ${isLight ? "text-emerald-600" : "text-emerald-400"}`} />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+    </button>
+  )}
+  {msg.role === "assistant" && msg.thinkingSteps && msg.thinkingSteps.length > 0 && (
+    <div className="mb-2.5">
+      <button
+        type="button"
+        onClick={() =>
+          setExpandedThinking((prev) => ({ ...prev, [index]: !prev[index] }))
+        }
+        className={`inline-flex items-center gap-1.5 text-[11px] font-medium border rounded-lg px-2.5 py-1 transition-colors cursor-pointer ${
+          isLight
+            ? "text-violet-700 hover:text-violet-900 bg-violet-50 border-violet-300 hover:border-violet-400"
+            : "text-violet-300/90 hover:text-violet-200 bg-violet-500/10 border-violet-500/25"
+        }`}
+      >
+        {expandedThinking[index] ? (
+          <ChevronDown className="h-3 w-3" />
+        ) : (
+          <ChevronRight className="h-3 w-3" />
+        )}
+        Thought for {((msg.thinkingTotalMs || 0) / 1000).toFixed(1)}s · {msg.thinkingSteps.length} steps
+      </button>
+      {expandedThinking[index] && (
+        <div className={`mt-2 space-y-1.5 pl-2 border-l ${isLight ? "border-violet-300" : "border-violet-500/30"}`}>
+          {msg.thinkingSteps.map((s) => (
+            <div key={s.id} className={`flex items-center justify-between gap-3 text-[11px] ${isLight ? "text-black" : "text-slate-300"}`}>
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <CheckCircle2 className={`h-3 w-3 shrink-0 ${isLight ? "text-emerald-600" : "text-emerald-400"}`} />
+                <span className="truncate">{s.label}</span>
+              </span>
+              {s.durationMs !== undefined && (
+                <span className={`font-mono shrink-0 ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+                  {(s.durationMs / 1000).toFixed(1)}s
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )}
+  {(msg.attachments?.length ? msg.attachments : msg.attachment ? [msg.attachment] : []).length > 0 && (
+    <div className="mb-2 flex flex-wrap gap-2">
+      {(msg.attachments?.length ? msg.attachments : msg.attachment ? [msg.attachment] : []).map((att, ai) =>
+        att.previewUrl ? (
+          <div
+            key={`${att.name}-${ai}`}
+            onClick={() => setLightboxImage({ url: att.previewUrl!, name: att.name })}
+            title="Click to view full image"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setLightboxImage({ url: att.previewUrl!, name: att.name });
+              }
+            }}
+            className="group/uimg relative inline-block rounded-xl overflow-hidden border border-white/20 cursor-zoom-in"
+          >
+            <img
+              src={att.previewUrl}
+              alt={att.name}
+              className="max-h-52 object-cover block"
+            />
+            <div className="pointer-events-none opacity-0 group-hover/uimg:opacity-100 transition-opacity absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-medium backdrop-blur-sm flex items-center gap-1">
+              <Maximize2 className="h-2.5 w-2.5" />
+              View
+            </div>
+          </div>
+        ) : (
+          <div
+            key={`${att.name}-${ai}`}
+            className={`inline-flex items-center gap-2 text-xs border rounded-lg px-2.5 py-1.5 ${
+              msg.role !== "user" && isLight
+                ? "bg-slate-100 border-indigo-500/25 text-black"
+                : "bg-black/25 border-white/15 text-slate-100"
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+            <span className="truncate max-w-[200px]">{att.name}</span>
+          </div>
+        )
+      )}
+    </div>
+  )}
+  {msg.invoiceList ? (
+    <InvoiceDownloadCard invoices={msg.invoiceList} isLight={isLight} />
+  ) : msg.deliverable ? (
+    <DeliverableCard item={msg.deliverable} isLight={isLight} />
+  ) : msg.emailPreview ? (
   <EmailPreviewCard
+  isLight={isLight}
   to={msg.emailPreview!.to}
   subject={msg.emailPreview!.subject}
   body={msg.emailPreview!.body}
@@ -443,157 +3047,681 @@ const handleScroll = () => {
 />
 ) : (
   <div
-  className="
-    text-white
+  className={`
+    ${
+      msg.role === "user"
+        ? "text-white prose-invert prose-headings:text-white prose-strong:text-white prose-p:text-white prose-ul:text-white prose-li:text-white"
+        : isLight
+        ? "text-black prose-slate prose-headings:text-violet-900 prose-strong:text-black prose-p:text-black prose-ul:text-black prose-li:text-black"
+        : "text-white prose-invert prose-headings:text-violet-200 prose-strong:text-white prose-p:text-slate-200 prose-ul:text-slate-200"
+    }
     prose
-    prose-invert
+    prose-sm
     max-w-none
-
-    prose-headings:text-cyan-400
+    min-w-0
+    break-words
+    overflow-hidden
     prose-headings:font-bold
-
-    prose-strong:text-white
-    prose-p:text-slate-200
-
-    prose-ul:text-slate-200
-    prose-li:marker:text-cyan-400
-
-    prose-code:text-cyan-300
-  "
+    prose-headings:tracking-tight
+    prose-headings:mt-3
+    prose-headings:mb-2
+    prose-p:leading-relaxed
+    prose-li:marker:text-cyan-500
+  `}
 >
-  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+  <ReactMarkdown
+    remarkPlugins={[remarkGfm]}
+    components={{
+      table: ({ children }) => (
+        <div className={`my-3 overflow-x-auto rounded-xl border ${
+          isLight ? "border-indigo-500/25 bg-white shadow-xs" : "border-white/10 bg-[#080d1a]/70"
+        }`}>
+          <table className="w-full text-left text-xs border-collapse">{children}</table>
+        </div>
+      ),
+      thead: ({ children }) => (
+        <thead className={`uppercase text-[10px] tracking-wider ${
+          isLight
+            ? "bg-gradient-to-r from-violet-100 to-cyan-50 text-violet-900"
+            : "bg-gradient-to-r from-violet-500/15 to-cyan-500/10 text-violet-200"
+        }`}>
+          {children}
+        </thead>
+      ),
+      th: ({ children }) => (
+        <th className={`px-3 py-2 font-semibold border-b whitespace-nowrap ${
+          isLight ? "border-indigo-500/25" : "border-white/10"
+        }`}>{children}</th>
+      ),
+      td: ({ children }) => (
+        <td className={`px-3 py-2 border-b ${
+          isLight ? "border-indigo-500/15 text-black" : "border-white/[0.05] text-slate-200"
+        }`}>{children}</td>
+      ),
+      tr: ({ children }) => (
+        <tr className={`transition-colors ${isLight ? "hover:bg-slate-50" : "hover:bg-white/[0.03]"}`}>{children}</tr>
+      ),
+      blockquote: ({ children }) => (
+        <blockquote className={`my-2.5 border-l-2 rounded-r-xl px-3.5 py-2 text-xs not-italic [&>p]:m-0 ${
+          isLight
+            ? "border-violet-500 bg-violet-50 text-black"
+            : "border-cyan-400 bg-cyan-500/[0.07] text-slate-200"
+        }`}>
+          {children}
+        </blockquote>
+      ),
+      hr: () => (
+        <hr className={`my-3 h-px border-0 bg-gradient-to-r from-transparent to-transparent ${
+          isLight ? "via-slate-300" : "via-white/15"
+        }`} />
+      ),
+      pre: ({ children }) => (
+        <pre className={`my-2 overflow-x-auto max-w-full rounded-xl border p-3 text-xs ${
+          isLight ? "bg-slate-100 border-indigo-500/25 text-black" : "bg-black/40 border-white/10"
+        }`}>
+          {children}
+        </pre>
+      ),
+      code: ({ children }) => (
+        <code className={`px-1.5 py-0.5 rounded-md border text-[11px] font-mono whitespace-pre-wrap break-words ${
+          isLight
+            ? "bg-violet-100 text-violet-900 border-violet-300"
+            : "bg-violet-500/15 text-cyan-200 border-violet-500/20"
+        }`}>
+          {children}
+        </code>
+      ),
+      a: ({ href, children }) => (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline underline-offset-2 ${
+            isLight
+              ? "text-violet-700 hover:text-violet-900 decoration-violet-400"
+              : "text-cyan-300 hover:text-cyan-200 decoration-cyan-400/40"
+          }`}
+        >
+          {children}
+        </a>
+      ),
+    }}
+  >
     {msg.text}
   </ReactMarkdown>
 </div>
 )}
+  {msg.role === "assistant" && (
+    <div className={`mt-2 pt-2 border-t flex items-center justify-between gap-2 text-[11px] ${
+      isLight ? "border-indigo-500/20 text-slate-700" : "border-white/[0.06] text-slate-400"
+    }`}>
+      <div className="flex items-center gap-1">
+        {msg.text && (
+          <button
+            type="button"
+            onClick={() => copyMessage(msg.text, index)}
+            title="Copy response"
+            aria-label="Copy response"
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              isLight ? "hover:bg-slate-200 text-black hover:text-black" : "hover:bg-white/10 text-slate-400 hover:text-white"
+            }`}
+          >
+            {copiedIndex === index ? (
+              <Check className={`h-3.5 w-3.5 ${isLight ? "text-emerald-600" : "text-emerald-400"}`} />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => handleMessageFeedback(index, "up")}
+          title="Good response"
+          aria-label="Good response"
+          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            msg.feedback === "up"
+              ? isLight ? "bg-emerald-100 text-emerald-700" : "bg-emerald-500/20 text-emerald-300"
+              : isLight ? "hover:bg-slate-200 text-black hover:text-emerald-700" : "hover:bg-white/10 text-slate-400 hover:text-emerald-300"
+          }`}
+        >
+          <ThumbsUp className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleMessageFeedback(index, "down")}
+          title="Bad response"
+          aria-label="Bad response"
+          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            msg.feedback === "down"
+              ? isLight ? "bg-rose-100 text-rose-700" : "bg-rose-500/20 text-rose-300"
+              : isLight ? "hover:bg-slate-200 text-black hover:text-rose-700" : "hover:bg-white/10 text-slate-400 hover:text-rose-300"
+          }`}
+        >
+          <ThumbsDown className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleRegenerate(index)}
+          disabled={loading}
+          title="Regenerate response"
+          aria-label="Regenerate response"
+          className={`p-1.5 rounded-lg disabled:opacity-40 transition-colors cursor-pointer ${
+            isLight ? "hover:bg-slate-200 text-black hover:text-violet-700" : "hover:bg-white/10 text-slate-400 hover:text-cyan-300"
+          }`}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {msg.feedback && (
+        <span className={`text-[10px] pr-1 ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+          {msg.feedback === "up" ? "Thanks for the feedback!" : "Thanks, we'll improve."}
+        </span>
+      )}
+    </div>
+  )}
             </div>
+            )}
+            {msg.role === "user" && editingUserIdx !== index && (
+              <div className="mt-1 flex items-center justify-end gap-1 pr-1">
+                {msg.text && (
+                  <button
+                    type="button"
+                    onClick={() => copyMessage(msg.text, index)}
+                    title="Copy message"
+                    aria-label="Copy message"
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isLight
+                        ? "hover:bg-slate-200/80 text-slate-700 hover:text-black"
+                        : "hover:bg-white/10 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {copiedIndex === index ? (
+                      <Check className={`h-3.5 w-3.5 ${isLight ? "text-emerald-600" : "text-emerald-400"}`} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingUserIdx(index);
+                    setEditingUserText(msg.text || "");
+                  }}
+                  disabled={loading}
+                  title="Edit message"
+                  aria-label="Edit message"
+                  className={`p-1.5 rounded-lg disabled:opacity-40 transition-colors cursor-pointer ${
+                    isLight
+                      ? "hover:bg-slate-200/80 text-slate-700 hover:text-violet-700"
+                      : "hover:bg-white/10 text-slate-400 hover:text-cyan-300"
+                  }`}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         ))}
 
         <div ref={messagesEndRef} />
         {loading && (
-  <div className="flex">
-    <div className="bg-slate-800 rounded-2xl px-4 py-3 flex items-center gap-2">
-
-      <span className="w-2 h-2 bg-cyan-400 rounded-full animate-ping"></span>
-
-      <span className="text-slate-300 text-sm">
-        Thinking...
-      </span>
-
+  <div className="flex items-start gap-2.5 cx-fade-up">
+    <img
+      src="/corex-logo.jpg"
+      alt="CoreX"
+      className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 shrink-0 animate-pulse"
+    />
+    <div className={`backdrop-blur-xl border rounded-2xl rounded-tl-sm px-4 py-3 min-w-[260px] max-w-[88%] ${
+      isLight
+        ? "bg-white border-indigo-500/30 shadow-md"
+        : "bg-white/[0.035] border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
+    }`}>
+      <div className="flex items-center justify-between gap-4 mb-2">
+        <div className="flex items-center gap-2">
+          <Loader2 className={`h-3.5 w-3.5 animate-spin ${isLight ? "text-violet-600" : "text-violet-400"}`} />
+          <span className={`text-xs font-semibold ${isLight ? "text-violet-800" : "text-violet-200"}`}>
+            CoreX Thinking
+          </span>
+        </div>
+        <span className={`text-[11px] font-mono ${isLight ? "text-violet-700" : "text-cyan-300"}`}>
+          {(thinkingElapsedMs / 1000).toFixed(1)}s
+        </span>
+      </div>
+      <div className={`space-y-1.5 pl-1 border-l ${isLight ? "border-violet-300" : "border-violet-500/30"}`}>
+        {liveSteps.length === 0 ? (
+          <div className={`flex items-center gap-2 text-[11px] pl-2 ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+            <span className="cx-dot" />
+            Connecting to CoreX brain...
+          </div>
+        ) : (
+          liveSteps.map((s) => (
+            <div key={s.id} className="flex items-center justify-between gap-3 text-[11px] pl-2">
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                {s.status === "done" ? (
+                  <CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" />
+                ) : (
+                  <Loader2 className="h-3 w-3 text-cyan-400 animate-spin shrink-0" />
+                )}
+                <span className={s.status === "done" ? (isLight ? "text-slate-700 truncate" : "text-slate-400 truncate") : (isLight ? "text-black font-medium truncate" : "text-slate-100 font-medium truncate")}>
+                  {s.label}
+                </span>
+              </span>
+              {s.durationMs !== undefined && (
+                <span className="text-slate-500 font-mono shrink-0">
+                  {(s.durationMs / 1000).toFixed(1)}s
+                </span>
+              )}
+            </div>
+          ))
+        )}
+      </div>
     </div>
   </div>
 )}
+        </div>
       </div>
 
-      {/* Quick Actions */}
-      <div className="px-4 pb-4">
-        <div className="grid grid-cols-2 gap-2 mb-3">
-          <button
-            onClick={() => setInput("Show my leads")}
-            className="bg-slate-800 text-white rounded-xl p-3 hover:bg-slate-700"
-          >
-            Show Leads
-          </button>
-
-          < button
-            onClick={() => setInput("Show today's tasks")}
-            className="bg-slate-800 text-white rounded-xl p-3 hover:bg-slate-700"
-          >
-            Today's Tasks
-          </button>
-
-          <button
-            onClick={() => setInput("Show open deals")}
-            className="bg-slate-800 text-white rounded-xl p-3 hover:bg-slate-700"
-          >
-            Open Deals
-          </button>
-
-          <button
-            onClick={() => setInput("Create a new lead")}
-            className="bg-slate-800 text-white rounded-xl p-3 hover:bg-slate-700"
-          >
-            Create Lead
-          </button>
-        </div>
+      {/* Input Area */}
+      <div className={`relative z-10 pt-1.5 px-4 pb-3 ${isFullScreen ? "md:pb-7" : ""}`}>
+        <div className={isFullScreen ? "md:max-w-xl mx-auto w-full" : ""}>
 
         {listening && (
-          <div className="text-green-400 text-sm mb-2">
-            🎤 Listening...
+          <div className={`mb-2 flex items-center justify-between gap-2 border rounded-2xl px-3 py-2 shadow-lg ${
+            isLight ? "bg-emerald-50 border-emerald-300" : "bg-[#0d1426]/95 border-emerald-500/35"
+          }`}>
+            <div className={`flex items-center gap-2 text-xs min-w-0 ${isLight ? "text-emerald-800" : "text-emerald-300"}`}>
+              <div className="flex items-center gap-0.5 h-3.5 shrink-0">
+                <span className="cx-wave-bar" />
+                <span className="cx-wave-bar" style={{ animationDelay: "0.15s" }} />
+                <span className="cx-wave-bar" style={{ animationDelay: "0.3s" }} />
+                <span className="cx-wave-bar" style={{ animationDelay: "0.45s" }} />
+                <span className="cx-wave-bar" style={{ animationDelay: "0.2s" }} />
+              </div>
+              <span className="truncate font-medium">Listening... speak clearly</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  voiceCancelledRef.current = true;
+                  listeningRef.current = false;
+                  try {
+                    if (livePreviewRecRef.current) {
+                      livePreviewRecRef.current.onresult = null;
+                      livePreviewRecRef.current.stop();
+                    }
+                  } catch {}
+                  try { mediaRecorderRef.current?.stop(); } catch {}
+                }}
+                title="Cancel voice"
+                aria-label="Cancel voice"
+                className="p-1.5 rounded-full bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={startListening}
+                title="Done speaking"
+                aria-label="Done speaking"
+                className="p-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {transcribing && (
+          <div className="text-violet-300 text-xs mb-2 flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-violet-400 animate-pulse" />
+            Understanding your voice...
+          </div>
+        )}
+
+        {voiceError && (
+          <div className="text-amber-300 text-xs mb-2 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-1.5">
+            {voiceError}
           </div>
         )}
 
         {showScrollButton && (
   <button
     onClick={scrollToBottom}
+    aria-label="Scroll to bottom"
     className="
       absolute
       bottom-24
       right-6
-      w-10
-      h-10
+      w-9
+      h-9
       rounded-full
-      bg-slate-800
-      hover:bg-slate-700
-      text-white
+      bg-[#121a2e]/90
+      backdrop-blur-md
+      border border-white/10
+      hover:border-violet-500/50
+      text-slate-200
       shadow-lg
       flex
       items-center
       justify-center
       z-50
+      transition-colors
     "
   >
-    ↓
+    <ArrowDown className="h-4 w-4" />
   </button>
 )}
 
-        {/* Input */}
-        <div className="flex gap-2">
+        {selectedFiles.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {selectedFiles.map((f, idx) => (
+              <div
+                key={`${f.name}-${idx}`}
+                className={`flex items-center justify-between gap-2 border rounded-xl px-2.5 py-1.5 max-w-full ${
+                  isLight
+                    ? "bg-white border-indigo-500/30 shadow-sm"
+                    : "bg-white/[0.05] border-violet-500/35"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {f.previewUrl ? (
+                    <img
+                      src={f.previewUrl}
+                      alt={f.name}
+                      className={`w-8 h-8 rounded-lg object-cover border shrink-0 ${
+                        isLight ? "border-indigo-500/25" : "border-white/15"
+                      }`}
+                    />
+                  ) : (
+                    <div className={`p-1.5 rounded-lg shrink-0 ${
+                      isLight ? "bg-violet-100 text-violet-700" : "bg-violet-500/20 text-cyan-300"
+                    }`}>
+                      <FileText className="h-3.5 w-3.5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className={`text-xs font-medium truncate max-w-[160px] ${isLight ? "text-black" : "text-white"}`}>{f.name}</div>
+                    <div className={`text-[10px] truncate max-w-[160px] ${isLight ? "text-slate-700" : "text-slate-400"}`}>{f.mimeType}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  title="Remove file"
+                  aria-label="Remove file"
+                  className={`p-1 rounded-lg transition-colors shrink-0 cursor-pointer ${
+                    isLight ? "hover:bg-slate-100 text-slate-700 hover:text-black" : "hover:bg-white/10 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Composer */}
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const files = Array.from(e.dataTransfer.files || []);
+            for (const f of files.slice(0, 6)) processUploadedFile(f);
+          }}
+          className={`backdrop-blur-xl border focus-within:border-violet-500/50 transition-all rounded-3xl p-1 flex items-end gap-1 ${
+            isLight
+              ? "bg-white border-indigo-500/30 shadow-sm focus-within:shadow-[0_0_24px_-6px_rgba(139,92,246,0.25)]"
+              : "bg-[#0d1426]/90 border-white/10 focus-within:shadow-[0_0_28px_-6px_rgba(139,92,246,0.45)]"
+          } ${
+            isFullScreen ? "md:p-1.5 md:gap-1.5" : ""
+          }`}
+        >
           <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/*,.pdf,.txt,.csv,.json,.md,.doc,.docx,.xls,.xlsx"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Upload Media & Files"
+            aria-label="Upload Media & Files"
+            className={`shrink-0 p-2 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
+              isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-cyan-300 hover:bg-white/5"
+            }`}
+          >
+            <Paperclip className="h-4 w-4" />
+          </button>
+          <textarea
+            ref={inputRef}
+            autoFocus
+            rows={1}
             value={input}
             onChange={(e) =>
               setInput(e.target.value)
             }
+            onPaste={(e) => {
+              const items = e.clipboardData?.items;
+              if (!items) return;
+              for (let i = 0; i < items.length; i++) {
+                if (items[i].type.startsWith("image/")) {
+                  const file = items[i].getAsFile();
+                  if (file) processUploadedFile(file);
+                }
+              }
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
                 handleSend();
               }
             }}
-            placeholder="Ask CoreX..."
-            className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none"
+            placeholder="Ask CoreX"
+            className={`flex-1 min-w-0 bg-transparent px-2 py-2 text-sm outline-none resize-none max-h-40 overflow-y-auto leading-relaxed ${
+              isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
+            } ${
+              isFullScreen ? "md:py-2 md:text-sm" : ""
+            }`}
           />
 
 <button
+  type="button"
   onClick={startListening}
-  className="
-    text-slate-400
-    hover:text-cyan-400
-    transition-colors
-    px-2
-    flex
-    items-center
-    justify-center
-  "
+  title={listening ? "Stop listening" : "Start voice command"}
+  aria-label={listening ? "Stop listening" : "Start voice command"}
+  className={`shrink-0 p-2.5 rounded-xl transition-all flex items-center justify-center ${
+    listening
+      ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40"
+      : isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-violet-300 hover:bg-white/5"
+  }`}
 >
 <Mic
-  size={30}
-  className={
-    listening
-      ? "text-green-400 animate-pulse"
-      : ""
-  }
+  size={19}
+  className={listening ? "animate-pulse" : ""}
 />
 
 </button>
           <button
             onClick={handleSend}
-            className="bg-cyan-500 hover:bg-cyan-400 rounded-xl px-4"
+            disabled={(!input.trim() && selectedFiles.length === 0) || loading || listening || transcribing}
+            className={`cx-shimmer shrink-0 bg-gradient-to-r from-violet-600 to-cyan-500 hover:scale-105 active:scale-95 disabled:hover:scale-100 transition-all rounded-xl p-2.5 cursor-pointer disabled:cursor-default ${
+              isLight ? "shadow-sm disabled:opacity-75" : "disabled:opacity-55"
+            }`}
           >
-            <Send className="h-5 w-5 text-black" />
+            <Send className="h-4 w-4 text-white" />
           </button>
         </div>
+        </div>
+      </div>
+      </div>
+
+      {lightboxImage &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            onClick={() => setLightboxImage(null)}
+            className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-[94vw] max-h-[90vh] flex flex-col items-center gap-3"
+            >
+              <div className="w-full flex items-center justify-between gap-3 px-1">
+                <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[70vw]">
+                  {lightboxImage.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  title="Close preview"
+                  aria-label="Close preview"
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="rounded-2xl overflow-auto border border-white/20 bg-[#060a14] shadow-2xl max-w-[92vw] max-h-[82vh] flex items-center justify-center p-2">
+                <img
+                  src={lightboxImage.url}
+                  alt={lightboxImage.name}
+                  className="max-w-[88vw] max-h-[78vh] w-auto h-auto object-contain"
+                />
+              </div>
             </div>
+          </div>,
+          document.body
+        )}
+
+      {activeAdminModal && (
+        <div
+          onClick={() => setActiveAdminModal(null)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[#0d1426] border border-white/15 p-5 shadow-2xl text-white"
+          >
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
+              <h2 className="text-base font-bold flex items-center gap-2">
+                {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> Admin Profile</>}
+                {activeAdminModal === "settings" && <><Settings className="h-5 w-5 text-violet-300" /> CoreX Settings</>}
+                {activeAdminModal === "help" && <><LifeBuoy className="h-5 w-5 text-emerald-300" /> CoreX Help & Shortcuts</>}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveAdminModal(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {activeAdminModal === "profile" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-sm font-bold">
+                    {(corebaseUser?.email?.[0] || "G").toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm truncate">{corebaseUser?.full_name || "Guest"}</div>
+                    <div className="text-slate-400 truncate">{corebaseUser?.email || "Not signed in"}</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-slate-400">Status</span>
+                  <span className={corebaseToken ? "text-emerald-400 font-medium" : "text-amber-300"}>
+                    {corebaseToken ? "Connected to CoreBase" : "Signed out"}
+                  </span>
+                </div>
+                {corebaseToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveAdminModal(null);
+                      sendMessage("Show my CoreBase profile details and attendance summary");
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 cursor-pointer"
+                  >
+                    Fetch Live CoreBase Profile
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeAdminModal === "settings" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                  <span>Full-Screen Workspace Mode</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsFullScreen((p) => !p)}
+                    className="px-3 py-1 rounded-lg bg-violet-500/20 border border-violet-500/40 text-violet-200 cursor-pointer"
+                  >
+                    {isFullScreen ? "On" : "Off"}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                  <span>Saved Chats ({chats.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChats([]);
+                      persistChatsList([]);
+                      resetChat();
+                      setActiveAdminModal(null);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 hover:bg-red-500/25 cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                </div>
+                {corebaseToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveAdminModal(null);
+                      sendMessage("Show my CoreBase organization settings");
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 font-medium text-white cursor-pointer"
+                  >
+                    View CoreBase Organization Settings
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeAdminModal === "help" && (
+              <div className="space-y-2.5 text-xs text-slate-300">
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
+                  <div className="font-semibold text-white">CoreX Capabilities</div>
+                  <div>• Leads, Tasks, Follow-ups, Invoices & PDF Downloads</div>
+                  <div>• HRMS Attendance, Leaves, Payroll & Documents</div>
+                  <div>• Voice Commands (Hindi/Hinglish/English) & Media/PDF Upload</div>
+                </div>
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
+                  <div className="font-semibold text-white">Chat Menu Shortcuts</div>
+                  <div>• Pin / Unpin (`P`), Rename (`R`), Archive (`A`), Lock & Projects</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAdminModal(null);
+                    sendMessage("What CoreBase tasks can you help me with today?");
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 cursor-pointer"
+                >
+                  Ask CoreX for Help
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {showEmailEditor && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">

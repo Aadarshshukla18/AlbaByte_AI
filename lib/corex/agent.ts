@@ -1,9 +1,49 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 
-export const model = new ChatGoogleGenerativeAI({
-  model: "gemini-3.5-flash",
-  apiKey: process.env.GEMINI_API_KEY!,
-});
+export const MODEL_CANDIDATES = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+];
+
+// Track recent model response speeds & health so the fastest healthy model is always tried first
+const modelStats = new Map<string, { avgMs: number; fails: number; lastFailAt: number }>();
+
+export function recordModelSuccess(modelName: string, durationMs: number) {
+  const prev = modelStats.get(modelName);
+  const avgMs = prev ? Math.round(prev.avgMs * 0.6 + durationMs * 0.4) : durationMs;
+  modelStats.set(modelName, { avgMs, fails: 0, lastFailAt: 0 });
+}
+
+export function recordModelFailure(modelName: string) {
+  const prev = modelStats.get(modelName);
+  modelStats.set(modelName, {
+    avgMs: prev?.avgMs ?? 15000,
+    fails: (prev?.fails ?? 0) + 1,
+    lastFailAt: Date.now(),
+  });
+}
+
+export function getOrderedModelCandidates(): string[] {
+  const now = Date.now();
+  return [...MODEL_CANDIDATES].sort((a, b) => {
+    const sa = modelStats.get(a);
+    const sb = modelStats.get(b);
+    const aCooling = sa && sa.fails > 0 && now - sa.lastFailAt < 120_000 ? sa.fails * 20_000 : 0;
+    const bCooling = sb && sb.fails > 0 && now - sb.lastFailAt < 120_000 ? sb.fails * 20_000 : 0;
+    const aScore = (sa?.avgMs ?? MODEL_CANDIDATES.indexOf(a) * 400) + aCooling;
+    const bScore = (sb?.avgMs ?? MODEL_CANDIDATES.indexOf(b) * 400) + bCooling;
+    return aScore - bScore;
+  });
+}
+
+export function createModel(modelName: string = MODEL_CANDIDATES[0]) {
+  return new ChatGoogleGenerativeAI({
+    model: modelName,
+    apiKey: process.env.GEMINI_API_KEY || "",
+    maxRetries: 0,
+  });
+}
 
 const SYSTEM_PROMPT = `
 You are CoreX AI.
