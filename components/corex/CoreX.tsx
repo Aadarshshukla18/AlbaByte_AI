@@ -535,6 +535,37 @@ function EmailPreviewCard({
   );
 }
 
+type GreetingInfo = {
+  greeting: string;
+  heading: string;
+};
+
+function getTimeBasedGreeting(now: Date = new Date()): GreetingInfo {
+  const hour = now.getHours();
+  if (hour >= 5 && hour < 12) {
+    return {
+      greeting: "Good morning",
+      heading: "A fresh start, endless possibilities.",
+    };
+  }
+  if (hour >= 12 && hour < 17) {
+    return {
+      greeting: "Good afternoon",
+      heading: "Let's make things happen.",
+    };
+  }
+  if (hour >= 17 && hour < 21) {
+    return {
+      greeting: "Good evening",
+      heading: "What's on your mind?",
+    };
+  }
+  return {
+    greeting: "Good night",
+    heading: "Big ideas never sleep.",
+  };
+}
+
 export default function CoreX({
   embedded = false,
   onClose,
@@ -600,8 +631,8 @@ const inputRef = useRef<HTMLTextAreaElement | null>(null);
 useEffect(() => {
   const el = inputRef.current;
   if (!el) return;
-  el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  el.style.height = "40px";
+  el.style.height = `${Math.max(40, Math.min(el.scrollHeight, 144))}px`;
 }, [input]);
 const [loading, setLoading] = useState(false);
 const [voiceMode, setVoiceMode] = useState(false);
@@ -627,6 +658,19 @@ const [switchEmail, setSwitchEmail] = useState("");
 const [switchPassword, setSwitchPassword] = useState("");
 const [switchLoading, setSwitchLoading] = useState(false);
 const [switchError, setSwitchError] = useState<string | null>(null);
+const [greetingInfo, setGreetingInfo] = useState<GreetingInfo>(() => getTimeBasedGreeting());
+
+useEffect(() => {
+  const updateGreeting = () => {
+    const next = getTimeBasedGreeting(new Date());
+    setGreetingInfo((prev) =>
+      prev.greeting === next.greeting && prev.heading === next.heading ? prev : next
+    );
+  };
+  updateGreeting();
+  const timer = setInterval(updateGreeting, 30000);
+  return () => clearInterval(timer);
+}, []);
 const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 const [liveSteps, setLiveSteps] = useState<ThinkingStep[]>([]);
 const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
@@ -2177,7 +2221,7 @@ const handleScroll = () => {
               isFullScreen ? "fixed md:relative" : "absolute shadow-2xl"
             } inset-y-0 left-0 z-30 w-72 shrink-0 h-full bg-[#070b17]/95 backdrop-blur-2xl border-r border-white/[0.08] flex flex-col`}
           >
-          <div className="p-4 pt-5 border-b border-white/[0.07] space-y-3">
+          <div className="p-4 pt-[max(1.25rem,env(safe-area-inset-top))] border-b border-white/[0.07] space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <img
@@ -2644,7 +2688,7 @@ const handleScroll = () => {
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
       {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) && (
-        <div className={`${isFullScreen ? "md:hidden flex" : "flex"} shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-3 pb-1`}>
+        <div className={`${isFullScreen ? "md:hidden flex" : "flex"} shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1`}>
           <button
             type="button"
             onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
@@ -2680,28 +2724,38 @@ const handleScroll = () => {
       <div
   ref={messagesContainerRef}
   onScroll={handleScroll}
-  className="relative z-10 flex-1 overflow-y-auto p-3 sm:p-4 pb-2 sm:pb-3 rounded-b-3xl flex flex-col [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.4)_transparent]"
+  className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-2 sm:py-3 rounded-b-3xl flex flex-col [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.4)_transparent]"
 >
-        <div className={`${isFullScreen ? "max-w-4xl mx-auto w-full pt-4 sm:pt-8" : "pt-8"} space-y-4`}>
+        <div className={`${isFullScreen ? "max-w-4xl mx-auto w-full" : "w-full"} ${messages.length === 0 ? "my-auto py-2" : "pt-2 sm:pt-4 space-y-4"}`}>
         {messages.length === 0 && (
           <div className="cx-fade-up py-1 sm:py-2 text-center flex flex-col items-center">
             {chats.length === 0 ? (
-              <div className="w-full max-w-2xl text-left py-2 sm:py-4 mb-4 sm:mb-2 px-1">
-                <h2 className={`text-xl sm:text-2xl font-semibold tracking-tight mb-3 ${isLight ? "text-black" : "text-white"}`}>
-                  Welcome{corebaseUser?.full_name ? `, ${corebaseUser.full_name}` : ""}! I&apos;m CoreX.
-                </h2>
-                <p className={`text-sm sm:text-[15px] leading-relaxed mb-3 ${isLight ? "text-black" : "text-slate-300"}`}>
-                  Bring me anything — study concepts, coding problems, business ideas, deep research, or files to analyze. We&apos;ll figure it out together.
+              <div className="w-full max-w-2xl text-left py-2 sm:py-4 mb-2 px-1">
+                <p
+                  key={greetingInfo.greeting}
+                  className={`text-xs sm:text-sm font-medium tracking-wide uppercase mb-1.5 transition-opacity duration-500 ${
+                    isLight ? "text-violet-700" : "text-cyan-300/90"
+                  }`}
+                >
+                  {greetingInfo.greeting}{corebaseUser?.full_name ? `, ${corebaseUser.full_name.split(" ")[0]}` : ""}
                 </p>
-                <p className={`text-sm sm:text-[15px] font-medium mb-4 ${isLight ? "text-black" : "text-slate-300"}`}>
-                  Where do you want to start?
+                <h2
+                  key={greetingInfo.heading}
+                  className={`text-2xl sm:text-3xl font-bold tracking-tight mb-3 transition-opacity duration-500 ${
+                    isLight ? "text-slate-900" : "text-white"
+                  }`}
+                >
+                  {greetingInfo.heading}
+                </h2>
+                <p className={`text-xs sm:text-sm leading-relaxed mb-4 ${isLight ? "text-slate-700" : "text-slate-300"}`}>
+                  Bring me anything — study concepts, coding problems, business ideas, deep research, or files to analyze.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {[
-                    { title: "📚 Study & Explain", prompt: "Explain how transformers & attention work in simple terms with an example" },
-                    { title: "💻 Code & Debug", prompt: "Write a clean TypeScript debounce hook with cleanup and usage example" },
-                    { title: "🚀 Business Strategy", prompt: "Help me build a go-to-market plan for a new SaaS product in India" },
-                    { title: "🔎 Deep Research", prompt: "Do deep research on top AI developer tools and trends right now" },
+                    { title: "Study & Explain", prompt: "Explain how transformers & attention work in simple terms with an example" },
+                    { title: "Code & Debug", prompt: "Write a clean TypeScript debounce hook with cleanup and usage example" },
+                    { title: "Business Strategy", prompt: "Help me build a go-to-market plan for a new SaaS product in India" },
+                    { title: "Deep Research", prompt: "Do deep research on top AI developer tools and trends right now" },
                   ].map((item) => (
                     <button
                       key={item.title}
@@ -2723,22 +2777,25 @@ const handleScroll = () => {
               </div>
             ) : (
               <>
-                <div className={`inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-widest rounded-full px-3 py-1 mb-3.5 border ${
-                  isLight
-                    ? "text-violet-900 bg-violet-100 border-violet-400"
-                    : "text-violet-300 bg-violet-500/10 border-violet-500/30"
-                }`}>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  CoreX Intelligent Assistant
+                <div
+                  key={greetingInfo.greeting}
+                  className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-widest rounded-full px-3.5 py-1 mb-3 border transition-opacity duration-500 ${
+                    isLight
+                      ? "text-violet-900 bg-violet-100 border-violet-400"
+                      : "text-cyan-200 bg-violet-500/15 border-violet-500/35"
+                  }`}
+                >
+                  {greetingInfo.greeting}{corebaseUser?.full_name ? `, ${corebaseUser.full_name.split(" ")[0]}` : ""}
                 </div>
-                <h2 className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
-                  isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-                } bg-clip-text text-transparent mb-3`}>
-                  {corebaseUser?.full_name
-                    ? `Good to see you, ${corebaseUser.full_name.split(" ")[0]}`
-                    : "What are we working on today?"}
+                <h2
+                  key={greetingInfo.heading}
+                  className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
+                    isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
+                  } bg-clip-text text-transparent mb-2.5 px-2 transition-opacity duration-500`}
+                >
+                  {greetingInfo.heading}
                 </h2>
-                <p className={`${isFullScreen ? "text-xs sm:text-base max-w-xl" : "text-xs max-w-xs"} ${isLight ? "text-slate-800 font-medium" : "text-slate-400"} mb-4 sm:mb-6 mx-auto`}>
+                <p className={`${isFullScreen ? "text-xs sm:text-base max-w-xl" : "text-xs max-w-xs"} ${isLight ? "text-slate-800 font-medium" : "text-slate-400"} mb-2 sm:mb-4 mx-auto px-2`}>
                   Ask anything — study, coding, business, research, or generate PDFs, PPTs, Docs, and images.
                 </p>
               </>
@@ -3235,7 +3292,7 @@ const handleScroll = () => {
       </div>
 
       {/* Input Area */}
-      <div className={`relative z-10 pt-1.5 px-4 pb-3 ${isFullScreen ? "md:pb-7" : ""}`}>
+      <div className={`shrink-0 relative z-10 pt-1.5 px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isFullScreen ? "md:pb-7" : ""}`}>
         <div className={isFullScreen ? "md:max-w-xl mx-auto w-full" : ""}>
 
         {listening && (
@@ -3382,12 +3439,12 @@ const handleScroll = () => {
             const files = Array.from(e.dataTransfer.files || []);
             for (const f of files.slice(0, 6)) processUploadedFile(f);
           }}
-          className={`backdrop-blur-xl border focus-within:border-violet-500/50 transition-all rounded-3xl p-1 flex items-end gap-1 ${
+          className={`backdrop-blur-xl border focus-within:border-violet-500/50 transition-all rounded-3xl px-2 py-1.5 flex items-center gap-1.5 ${
             isLight
               ? "bg-white border-indigo-500/30 shadow-sm focus-within:shadow-[0_0_24px_-6px_rgba(139,92,246,0.25)]"
               : "bg-[#0d1426]/90 border-white/10 focus-within:shadow-[0_0_28px_-6px_rgba(139,92,246,0.45)]"
           } ${
-            isFullScreen ? "md:p-1.5 md:gap-1.5" : ""
+            isFullScreen ? "md:px-2.5 md:py-1.5 md:gap-2" : ""
           }`}
         >
           <input
@@ -3459,8 +3516,8 @@ const handleScroll = () => {
                     isLight ? "hover:bg-violet-50 text-slate-900" : "hover:bg-white/10 text-slate-100"
                   }`}
                 >
-                  <FolderOpen className="h-4 w-4 text-emerald-400" />
-                  <span>Files (PDF, Excel, Docs...)</span>
+                  <FolderOpen className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span>Files</span>
                 </button>
               </div>
             )}
@@ -3469,7 +3526,7 @@ const handleScroll = () => {
               onClick={() => setShowPlusMenu((p) => !p)}
               title="Add Camera, Photos or Files"
               aria-label="Add Camera, Photos or Files"
-              className={`shrink-0 p-2 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
+              className={`w-10 h-10 shrink-0 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
                 isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-300 hover:text-cyan-300 hover:bg-white/5"
               }`}
             >
@@ -3501,38 +3558,35 @@ const handleScroll = () => {
               }
             }}
             placeholder="Ask CoreX"
-            className={`flex-1 min-w-0 bg-transparent px-2 py-2 text-sm outline-none resize-none max-h-40 overflow-y-auto leading-relaxed ${
+            className={`flex-1 min-w-0 min-h-[40px] bg-transparent px-1.5 py-2 text-sm outline-none resize-none max-h-36 overflow-y-auto leading-6 ${
               isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
-            } ${
-              isFullScreen ? "md:py-2 md:text-sm" : ""
             }`}
           />
 
-<button
-  type="button"
-  onClick={startListening}
-  title={listening ? "Stop listening" : "Start voice command"}
-  aria-label={listening ? "Stop listening" : "Start voice command"}
-  className={`shrink-0 p-2.5 rounded-xl transition-all flex items-center justify-center ${
-    listening
-      ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40"
-      : isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-violet-300 hover:bg-white/5"
-  }`}
->
-<Mic
-  size={19}
-  className={listening ? "animate-pulse" : ""}
-/>
-
-</button>
           <button
+            type="button"
+            onClick={startListening}
+            title={listening ? "Stop listening" : "Start voice command"}
+            aria-label={listening ? "Stop listening" : "Start voice command"}
+            className={`w-10 h-10 shrink-0 rounded-xl transition-all flex items-center justify-center cursor-pointer ${
+              listening
+                ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40"
+                : isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-violet-300 hover:bg-white/5"
+            }`}
+          >
+            <Mic className={`h-[18px] w-[18px] ${listening ? "animate-pulse" : ""}`} />
+          </button>
+          <button
+            type="button"
             onClick={handleSend}
             disabled={(!input.trim() && selectedFiles.length === 0) || loading || listening || transcribing}
-            className={`cx-shimmer shrink-0 bg-gradient-to-r from-violet-600 to-cyan-500 hover:scale-105 active:scale-95 disabled:hover:scale-100 transition-all rounded-xl p-2.5 cursor-pointer disabled:cursor-default ${
+            title="Send message"
+            aria-label="Send message"
+            className={`cx-shimmer w-10 h-10 shrink-0 bg-gradient-to-r from-violet-600 to-cyan-500 hover:scale-105 active:scale-95 disabled:hover:scale-100 transition-all rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-default ${
               isLight ? "shadow-sm disabled:opacity-75" : "disabled:opacity-55"
             }`}
           >
-            <Send className="h-4 w-4 text-white" />
+            <Send className="h-[18px] w-[18px] text-white" />
           </button>
         </div>
         </div>
