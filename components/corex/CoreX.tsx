@@ -2545,7 +2545,7 @@ const handleScroll = () => {
       {messages.length > 0 && (
         <div className="shrink-0 relative z-30 flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
           {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) ? (
-            <div className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center gap-1.5`}>
+            <div className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center gap-2`}>
               <button
                 type="button"
                 onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
@@ -2559,46 +2559,17 @@ const handleScroll = () => {
               >
                 <PanelLeft className="h-3.5 w-3.5" />
               </button>
+              <span className={`text-sm font-bold bg-gradient-to-r ${
+                isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
+              } bg-clip-text text-transparent`}>
+                CoreX AI
+              </span>
             </div>
           ) : (
             <div />
           )}
-          <div className="flex items-center gap-1.5 ml-auto">
-            <button
-              type="button"
-              onClick={toggleCorexTheme}
-              title={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
-              aria-label={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
-              className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
-                isLight
-                  ? "bg-white/95 hover:bg-slate-100 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
-                  : "bg-[#080d1b]/80 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border-white/10 hover:border-amber-400/40"
-              }`}
-            >
-              {isLight ? (
-                <Moon className="h-3.5 w-3.5" />
-              ) : (
-                <Sun className="h-3.5 w-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFullScreen((prev) => !prev)}
-              title={isFullScreen ? "Exit full screen" : "Open full screen"}
-              aria-label={isFullScreen ? "Exit full screen" : "Open full screen"}
-              className={`flex items-center justify-center p-1.5 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
-                isLight
-                  ? "bg-white/95 hover:bg-violet-50 text-violet-700 hover:text-violet-800 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
-                  : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-cyan-300 hover:text-cyan-200 border-white/10 hover:border-violet-500/40"
-              }`}
-            >
-              {isFullScreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {onClose && !isFullScreen && (
+          {onClose && !isFullScreen && (
+            <div className="flex items-center gap-1.5 ml-auto">
               <button
                 type="button"
                 onClick={onClose}
@@ -2612,8 +2583,8 @@ const handleScroll = () => {
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {/* Header (shown before chat starts) */}
@@ -2660,10 +2631,10 @@ const handleScroll = () => {
           <div className="flex items-center gap-2 min-w-0">
             <h1 className={`${isFullScreen ? "text-lg sm:text-xl" : "text-base sm:text-lg"} font-bold bg-gradient-to-r ${
               isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-            } bg-clip-text text-transparent leading-tight truncate`}>
+            } bg-clip-text text-transparent leading-tight whitespace-nowrap`}>
               CoreX AI
             </h1>
-            <span className={`${isFullScreen ? "hidden sm:inline-flex text-[10px] px-2 py-0.5" : "text-[9px] px-1.5 py-0.5"} font-bold uppercase tracking-wider rounded-md border shrink-0 ${
+            <span className={`${isFullScreen ? "inline-flex text-[10px] px-2 py-0.5" : "text-[9px] px-1.5 py-0.5"} font-bold uppercase tracking-wider rounded-md border shrink-0 ${
               isLight
                 ? "bg-gradient-to-r from-violet-100 to-cyan-100 text-violet-900 border-violet-400"
                 : "bg-gradient-to-r from-violet-500/25 to-cyan-500/25 text-cyan-200 border-cyan-400/30"
@@ -2677,74 +2648,8 @@ const handleScroll = () => {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleCorexTheme}
-            title={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
-            aria-label={isLight ? "Switch CoreX to Dark Mode" : "Switch CoreX to Light Mode"}
-            className={`flex items-center justify-center font-medium rounded-xl border transition-all cursor-pointer ${
-              isLight
-                ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-violet-500/30 hover:border-violet-500/50"
-                : "bg-white/[0.05] hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border-white/10 hover:border-amber-400/40"
-            } ${
-              isFullScreen ? "p-2 sm:p-2.5" : "p-2"
-            }`}
-          >
-            {isLight ? (
-              <Moon className={isFullScreen ? "h-4 w-4" : "h-3.5 w-3.5"} />
-            ) : (
-              <Sun className={isFullScreen ? "h-4 w-4" : "h-3.5 w-3.5"} />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsFullScreen((prev) => !prev)}
-            title={isFullScreen ? "Exit full screen" : "Open full screen"}
-            aria-label={isFullScreen ? "Exit full screen" : "Open full screen"}
-            className={`flex items-center justify-center font-medium rounded-xl border transition-all cursor-pointer ${
-              isLight
-                ? "bg-slate-100 hover:bg-violet-50 text-violet-700 hover:text-violet-800 border-violet-500/30 hover:border-violet-500/50"
-                : "bg-white/[0.05] hover:bg-violet-500/20 text-slate-200 hover:text-violet-100 border-white/10 hover:border-violet-500/40"
-            } ${
-              isFullScreen ? "p-2 sm:p-2.5" : "p-2"
-            }`}
-          >
-            {isFullScreen ? (
-              <Minimize2 className={`h-4 w-4 ${isLight ? "text-violet-700" : "text-cyan-300"}`} />
-            ) : (
-              <Maximize2 className={`h-3.5 w-3.5 ${isLight ? "text-violet-700" : "text-cyan-300"}`} />
-            )}
-          </button>
-          {corebaseToken ? (
-            !embedded && (
-            <button
-              onClick={handleLogout}
-              title={`Signed in as ${corebaseUser?.email || "CoreBase user"}`}
-              className={`flex items-center gap-1.5 font-medium rounded-xl border transition-all cursor-pointer ${
-                isLight
-                  ? "bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400"
-                  : "bg-white/[0.05] hover:bg-red-500/15 text-slate-200 hover:text-red-300 border-white/10 hover:border-red-500/30"
-              } ${
-                isFullScreen ? "p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm" : "px-2.5 py-1.5 text-xs"
-              }`}
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-            )
-          ) : (
-            <Link
-              href="/login"
-              className={`flex items-center gap-1.5 font-medium rounded-xl bg-gradient-to-r from-violet-600/80 to-cyan-500/80 hover:from-violet-600 hover:to-cyan-500 text-white shadow-md shadow-violet-950/40 transition-all ${
-                isFullScreen ? "px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm" : "px-3 py-1.5 text-xs"
-              }`}
-            >
-              <LogIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              Login
-            </Link>
-          )}
-          {onClose && !isFullScreen && (
+        {onClose && !isFullScreen && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -2758,8 +2663,8 @@ const handleScroll = () => {
             >
               <X className="h-3.5 w-3.5" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
         </div>
       </div>
       )}
@@ -3608,14 +3513,14 @@ const handleScroll = () => {
           >
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
               <h2 className="text-base font-bold flex items-center gap-2">
-                {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> Admin Profile</>}
+                {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> User Profile</>}
                 {activeAdminModal === "settings" && <><Settings className="h-5 w-5 text-violet-300" /> CoreX Settings</>}
                 {activeAdminModal === "help" && <><LifeBuoy className="h-5 w-5 text-emerald-300" /> CoreX Help & Shortcuts</>}
               </h2>
               <button
                 type="button"
                 onClick={() => setActiveAdminModal(null)}
-                className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white"
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3635,20 +3540,28 @@ const handleScroll = () => {
                 <div className="flex items-center justify-between px-1">
                   <span className="text-slate-400">Status</span>
                   <span className={corebaseToken ? "text-emerald-400 font-medium" : "text-amber-300"}>
-                    {corebaseToken ? "Connected to CoreBase" : "Signed out"}
+                    {corebaseToken ? "Signed in" : "Guest mode"}
                   </span>
                 </div>
-                {corebaseToken && (
+                {corebaseToken ? (
                   <button
                     type="button"
                     onClick={() => {
                       setActiveAdminModal(null);
-                      sendMessage("Show my CoreBase profile details and attendance summary");
+                      handleLogout();
                     }}
-                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 cursor-pointer"
+                    className="w-full py-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 hover:bg-red-500/25 font-semibold cursor-pointer"
                   >
-                    Fetch Live CoreBase Profile
+                    Sign Out
                   </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    onClick={() => setActiveAdminModal(null)}
+                    className="block w-full text-center py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95"
+                  >
+                    Sign In / Create Account
+                  </Link>
                 )}
               </div>
             )}
@@ -3656,13 +3569,30 @@ const handleScroll = () => {
             {activeAdminModal === "settings" && (
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
-                  <span>Full-Screen Workspace Mode</span>
+                  <div className="flex items-center gap-2">
+                    {isLight ? (
+                      <Sun className="h-4 w-4 text-amber-300" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-violet-300" />
+                    )}
+                    <span>Theme</span>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setIsFullScreen((p) => !p)}
-                    className="px-3 py-1 rounded-lg bg-violet-500/20 border border-violet-500/40 text-violet-200 cursor-pointer"
+                    onClick={toggleCorexTheme}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/20 border border-violet-500/40 text-violet-200 hover:bg-violet-500/30 font-medium cursor-pointer"
                   >
-                    {isFullScreen ? "On" : "Off"}
+                    {isLight ? (
+                      <>
+                        <Sun className="h-3.5 w-3.5 text-amber-300" />
+                        Light Mode
+                      </>
+                    ) : (
+                      <>
+                        <Moon className="h-3.5 w-3.5 text-cyan-300" />
+                        Dark Mode
+                      </>
+                    )}
                   </button>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
@@ -3675,23 +3605,11 @@ const handleScroll = () => {
                       resetChat();
                       setActiveAdminModal(null);
                     }}
-                    className="px-3 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 hover:bg-red-500/25 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 hover:bg-red-500/25 cursor-pointer"
                   >
                     Clear All
                   </button>
                 </div>
-                {corebaseToken && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveAdminModal(null);
-                      sendMessage("Show my CoreBase organization settings");
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 font-medium text-white cursor-pointer"
-                  >
-                    View CoreBase Organization Settings
-                  </button>
-                )}
               </div>
             )}
 
@@ -3699,9 +3617,9 @@ const handleScroll = () => {
               <div className="space-y-2.5 text-xs text-slate-300">
                 <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
                   <div className="font-semibold text-white">CoreX Capabilities</div>
-                  <div>• Leads, Tasks, Follow-ups, Invoices & PDF Downloads</div>
-                  <div>• HRMS Attendance, Leaves, Payroll & Documents</div>
-                  <div>• Voice Commands (Hindi/Hinglish/English) & Media/PDF Upload</div>
+                  <div>• Study, Coding, Debugging & Deep Web Research</div>
+                  <div>• Generate PDFs, Word Docs, PPT Slides, CSV & Images</div>
+                  <div>• Voice Input & Multi-File Upload (PDF, Excel, Word, Images)</div>
                 </div>
                 <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
                   <div className="font-semibold text-white">Chat Menu Shortcuts</div>
@@ -3711,7 +3629,7 @@ const handleScroll = () => {
                   type="button"
                   onClick={() => {
                     setActiveAdminModal(null);
-                    sendMessage("What CoreBase tasks can you help me with today?");
+                    sendMessage("What can you help me with today?");
                   }}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 cursor-pointer"
                 >
