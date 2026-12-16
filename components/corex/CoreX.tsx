@@ -1512,20 +1512,29 @@ const cancelEmailPreview = (
     setSwitchLoading(true);
     setSwitchError(null);
     try {
-      const { data, error: signInErr } = await supabaseClient.auth.signInWithPassword({
-        email: switchEmail.trim(),
-        password: switchPassword,
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: switchEmail.trim(),
+          password: switchPassword,
+        }),
       });
-      if (signInErr || !data.session || !data.user) {
-        setSwitchError(signInErr?.message || "Invalid email or password.");
+      const data = await res.json();
+      if (!res.ok || !data?.session || !data?.user) {
+        setSwitchError(data?.error || "Invalid credentials.");
         setSwitchLoading(false);
         return;
       }
+      await supabaseClient.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
       const u = data.user;
       applyAccountSession({
         id: u.id,
         email: u.email || switchEmail.trim(),
-        full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+        full_name: u.full_name || u.email?.split("@")[0] || "User",
         token: data.session.access_token,
       });
       setSwitchEmail("");
@@ -2124,7 +2133,7 @@ const handleScroll = () => {
 
       {/* Collapsed Mini Icon Rail (ChatGPT-style when sidebar is collapsed in Full mode) */}
       {isFullScreen && !sidebarOpen && (
-        <aside className="hidden md:flex relative z-20 w-14 shrink-0 h-full bg-[#070b17]/95 backdrop-blur-2xl border-r border-white/[0.08] flex-col items-center justify-between py-4">
+        <aside className="hidden md:flex relative z-20 w-14 shrink-0 h-full bg-[#060a14] border-r border-white/[0.08] flex-col items-center justify-between py-4">
           <div className="flex flex-col items-center gap-2.5">
             <button
               type="button"
@@ -2219,7 +2228,7 @@ const handleScroll = () => {
           <aside
             className={`${
               isFullScreen ? "fixed md:relative" : "absolute shadow-2xl"
-            } inset-y-0 left-0 z-30 w-72 shrink-0 h-full bg-[#070b17]/95 backdrop-blur-2xl border-r border-white/[0.08] flex flex-col`}
+            } inset-y-0 left-0 z-30 w-72 shrink-0 h-full bg-[#060a14] border-r border-white/[0.08] flex flex-col`}
           >
           <div className="p-4 pt-[max(1.25rem,env(safe-area-inset-top))] border-b border-white/[0.07] space-y-3">
             <div className="flex items-center justify-between">
@@ -2687,20 +2696,37 @@ const handleScroll = () => {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-      {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) && (
-        <div className={`${isFullScreen ? "md:hidden flex" : "flex"} shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1`}>
+      <div className="flex shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1">
+        {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) ? (
           <button
             type="button"
             onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
             title="Open sidebar"
             aria-label="Open sidebar"
-            className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+            className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
               isLight
                 ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
                 : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
             }`}
           >
             <PanelLeft className="h-4 w-4" />
+          </button>
+        ) : (
+          <div />
+        )}
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={resetChat}
+            title="New Chat"
+            aria-label="New Chat"
+            className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+              isLight
+                ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
+            }`}
+          >
+            <Plus className="h-4 w-4" />
           </button>
           {onClose && !isFullScreen && (
             <button
@@ -2718,7 +2744,7 @@ const handleScroll = () => {
             </button>
           )}
         </div>
-      )}
+      </div>
 
       {/* Messages */}
       <div
@@ -3705,9 +3731,9 @@ const handleScroll = () => {
                     </div>
                   )}
                   <input
-                    type="email"
+                    type="text"
                     required
-                    placeholder="Email address"
+                    placeholder="Email or mobile number"
                     value={switchEmail}
                     onChange={(e) => setSwitchEmail(e.target.value)}
                     className="w-full bg-white/[0.04] border border-white/10 focus:border-violet-500/50 rounded-xl px-3 py-2 text-white outline-none"
