@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -89,10 +90,24 @@ public class MainActivity extends BridgeActivity {
         if (rootView != null) {
             rootView.setBackgroundColor(Color.parseColor("#060a14"));
             ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, windowInsets) -> {
-                Insets barsAndIme = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                 );
-                view.setPadding(barsAndIme.left, barsAndIme.top, barsAndIme.right, barsAndIme.bottom);
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+                int bottomPad = bars.bottom;
+                if (imeVisible && ime.bottom > 0) {
+                    Rect visibleFrame = new Rect();
+                    getWindow().getDecorView().getWindowVisibleDisplayFrame(visibleFrame);
+                    int[] loc = new int[2];
+                    view.getLocationOnScreen(loc);
+                    boolean alreadyResizedAboveIme =
+                        view.getHeight() > 0 && (loc[1] + view.getHeight()) <= visibleFrame.bottom + 8;
+                    bottomPad = alreadyResizedAboveIme ? 0 : Math.max(bars.bottom, ime.bottom);
+                }
+
+                view.setPadding(bars.left, bars.top, bars.right, bottomPad);
                 return WindowInsetsCompat.CONSUMED;
             });
         }

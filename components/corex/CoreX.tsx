@@ -1,13 +1,134 @@
 "use client";
 import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight } from "lucide-react";
 import Link from "next/link";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, memo, useDeferredValue } from "react";
+import type { Components } from "react-markdown";
 import { createPortal } from "react-dom";
 import { supabaseClient } from "@/lib/supabase-client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import FilePreviewModal from "./FilePreviewModal";
 import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
+
+const MARKDOWN_PLUGINS = [remarkGfm];
+
+const buildMarkdownComponents = (isLight: boolean): Components => ({
+  table: ({ children }) => (
+    <div
+      className={`my-3 overflow-x-auto rounded-xl border ${
+        isLight ? "border-indigo-500/25 bg-white shadow-xs" : "border-white/10 bg-[#080d1a]/70"
+      }`}
+    >
+      <table className="w-full text-left text-xs border-collapse">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead
+      className={`uppercase text-[10px] tracking-wider ${
+        isLight
+          ? "bg-gradient-to-r from-violet-100 to-cyan-50 text-violet-900"
+          : "bg-gradient-to-r from-violet-500/15 to-cyan-500/10 text-violet-200"
+      }`}
+    >
+      {children}
+    </thead>
+  ),
+  th: ({ children }) => (
+    <th
+      className={`px-3 py-2 font-semibold border-b whitespace-nowrap ${
+        isLight ? "border-indigo-500/25" : "border-white/10"
+      }`}
+    >
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td
+      className={`px-3 py-2 border-b ${
+        isLight ? "border-indigo-500/15 text-black" : "border-white/[0.05] text-slate-200"
+      }`}
+    >
+      {children}
+    </td>
+  ),
+  tr: ({ children }) => (
+    <tr className={`transition-colors ${isLight ? "hover:bg-slate-50" : "hover:bg-white/[0.03]"}`}>
+      {children}
+    </tr>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote
+      className={`my-2.5 border-l-2 rounded-r-xl px-3.5 py-2 text-xs not-italic [&>p]:m-0 ${
+        isLight
+          ? "border-violet-500 bg-violet-50 text-black"
+          : "border-cyan-400 bg-cyan-500/[0.07] text-slate-200"
+      }`}
+    >
+      {children}
+    </blockquote>
+  ),
+  hr: () => (
+    <hr
+      className={`my-3 h-px border-0 bg-gradient-to-r from-transparent to-transparent ${
+        isLight ? "via-slate-300" : "via-white/15"
+      }`}
+    />
+  ),
+  pre: ({ children }) => (
+    <pre
+      className={`my-2 overflow-x-auto max-w-full rounded-xl border p-3 text-xs ${
+        isLight ? "bg-slate-100 border-indigo-500/25 text-black" : "bg-black/40 border-white/10"
+      }`}
+    >
+      {children}
+    </pre>
+  ),
+  code: ({ children }) => (
+    <code
+      className={`px-1.5 py-0.5 rounded-md border text-[11px] font-mono whitespace-pre-wrap break-words ${
+        isLight
+          ? "bg-violet-100 text-violet-900 border-violet-300"
+          : "bg-violet-500/15 text-cyan-200 border-violet-500/20"
+      }`}
+    >
+      {children}
+    </code>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`underline underline-offset-2 ${
+        isLight
+          ? "text-violet-700 hover:text-violet-900 decoration-violet-400"
+          : "text-cyan-300 hover:text-cyan-200 decoration-cyan-400/40"
+      }`}
+    >
+      {children}
+    </a>
+  ),
+});
+
+const LIGHT_MD_COMPONENTS = buildMarkdownComponents(true);
+const DARK_MD_COMPONENTS = buildMarkdownComponents(false);
+
+const MemoizedMarkdown = memo(function MemoizedMarkdown({
+  text,
+  isLight,
+}: {
+  text: string;
+  isLight: boolean;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={MARKDOWN_PLUGINS}
+      components={isLight ? LIGHT_MD_COMPONENTS : DARK_MD_COMPONENTS}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
 
 type InvoiceItem = {
   id: string;
@@ -482,12 +603,21 @@ const [showScrollButton, setShowScrollButton] = useState(false);
 const messagesEndRef = useRef<HTMLDivElement>(null);
 const messagesContainerRef = useRef<HTMLDivElement>(null);
 const inputRef = useRef<HTMLTextAreaElement | null>(null);
+const isNearBottomRef = useRef<boolean>(true);
+const [vvStyle, setVvStyle] = useState<{ height?: string; top?: string }>({});
 
 useEffect(() => {
   const el = inputRef.current;
   if (!el) return;
-  el.style.height = "40px";
-  el.style.height = `${Math.max(40, Math.min(el.scrollHeight, 144))}px`;
+  if (!input) {
+    el.style.height = "40px";
+    return;
+  }
+  const raf = requestAnimationFrame(() => {
+    el.style.height = "40px";
+    el.style.height = `${Math.max(40, Math.min(el.scrollHeight, 144))}px`;
+  });
+  return () => cancelAnimationFrame(raf);
 }, [input]);
 const [loading, setLoading] = useState(false);
 const [voiceMode, setVoiceMode] = useState(false);
@@ -535,6 +665,7 @@ const [activeChatId, setActiveChatId] = useState<string>("");
 const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
 const [dockedSidebarOpen, setDockedSidebarOpen] = useState<boolean>(false);
 const [chatSearch, setChatSearch] = useState<string>("");
+const deferredChatSearch = useDeferredValue(chatSearch);
 const [storageKey, setStorageKey] = useState<string>("corex_chats_guest");
 const deletedMapRef = useRef<Record<string, number>>({});
 const activeChatIdRef = useRef<string>("");
@@ -2102,8 +2233,58 @@ const handleScroll = () => {
       container.clientHeight <
     100;
 
+  isNearBottomRef.current = isNearBottom;
   setShowScrollButton(!isNearBottom);
 };
+
+useEffect(() => {
+  if (!isFullScreen || typeof window === "undefined") {
+    setVvStyle({});
+    return;
+  }
+  const vv = window.visualViewport;
+  let prevHeight = vv ? vv.height : window.innerHeight;
+
+  const syncViewport = () => {
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0);
+    }
+    if (!vv) {
+      setVvStyle({});
+      return;
+    }
+    const nextHeight = Math.round(vv.height);
+    const nextTop = Math.round(vv.offsetTop);
+    const keyboardLikelyOpen = nextHeight < window.innerHeight - 80 || nextTop > 0;
+
+    if (keyboardLikelyOpen) {
+      setVvStyle((prev) =>
+        prev.height === `${nextHeight}px` && prev.top === `${nextTop}px`
+          ? prev
+          : { height: `${nextHeight}px`, top: `${nextTop}px` }
+      );
+      if (nextHeight < prevHeight - 60 && isNearBottomRef.current) {
+        requestAnimationFrame(() => {
+          const c = messagesContainerRef.current;
+          if (c) c.scrollTop = c.scrollHeight;
+        });
+      }
+    } else {
+      setVvStyle((prev) => (prev.height || prev.top ? {} : prev));
+    }
+    prevHeight = nextHeight;
+  };
+
+  syncViewport();
+  vv?.addEventListener("resize", syncViewport);
+  vv?.addEventListener("scroll", syncViewport);
+  window.addEventListener("resize", syncViewport);
+  return () => {
+    vv?.removeEventListener("resize", syncViewport);
+    vv?.removeEventListener("scroll", syncViewport);
+    window.removeEventListener("resize", syncViewport);
+  };
+}, [isFullScreen]);
 
   if (!mounted) {
     return null;
@@ -2111,10 +2292,18 @@ const handleScroll = () => {
 
   return (
     <div
-      style={!isFullScreen && uiScale && uiScale !== 1 ? { zoom: uiScale } : undefined}
+      style={
+        isFullScreen
+          ? vvStyle.height
+            ? { height: vvStyle.height, top: vvStyle.top ?? "0px", bottom: "auto" }
+            : undefined
+          : uiScale && uiScale !== 1
+          ? { zoom: uiScale }
+          : undefined
+      }
       className={`${
         isFullScreen
-          ? "fixed inset-0 z-50 w-full h-[100dvh] flex-row"
+          ? "fixed inset-0 z-50 w-full h-[100dvh] flex-row overscroll-none"
           : embedded
           ? "relative w-full h-full flex-col"
           : "relative w-full max-w-[450px] h-full flex-col"
@@ -2280,6 +2469,13 @@ const handleScroll = () => {
               <input
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
+                onFocus={() => {
+                  if (isFullScreen && typeof window !== "undefined") {
+                    requestAnimationFrame(() => {
+                      if (window.scrollY !== 0) window.scrollTo(0, 0);
+                    });
+                  }
+                }}
                 placeholder="Search chats..."
                 className="w-full bg-white/[0.04] border border-white/[0.08] focus:border-violet-500/50 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none transition-colors"
               />
@@ -2299,10 +2495,11 @@ const handleScroll = () => {
               </div>
             )}
             {(() => {
+              const searchNeedle = deferredChatSearch.trim().toLowerCase();
               const matchesSearch = (c: ChatSession) =>
-                !chatSearch.trim() ||
-                c.title.toLowerCase().includes(chatSearch.trim().toLowerCase()) ||
-                (c.project || "").toLowerCase().includes(chatSearch.trim().toLowerCase());
+                !searchNeedle ||
+                c.title.toLowerCase().includes(searchNeedle) ||
+                (c.project || "").toLowerCase().includes(searchNeedle);
 
               const pinnedChats = chats
                 .filter((c) => !c.archived && c.pinned && matchesSearch(c))
@@ -3050,86 +3247,7 @@ const handleScroll = () => {
     prose-li:marker:text-cyan-500
   `}
 >
-  <ReactMarkdown
-    remarkPlugins={[remarkGfm]}
-    components={{
-      table: ({ children }) => (
-        <div className={`my-3 overflow-x-auto rounded-xl border ${
-          isLight ? "border-indigo-500/25 bg-white shadow-xs" : "border-white/10 bg-[#080d1a]/70"
-        }`}>
-          <table className="w-full text-left text-xs border-collapse">{children}</table>
-        </div>
-      ),
-      thead: ({ children }) => (
-        <thead className={`uppercase text-[10px] tracking-wider ${
-          isLight
-            ? "bg-gradient-to-r from-violet-100 to-cyan-50 text-violet-900"
-            : "bg-gradient-to-r from-violet-500/15 to-cyan-500/10 text-violet-200"
-        }`}>
-          {children}
-        </thead>
-      ),
-      th: ({ children }) => (
-        <th className={`px-3 py-2 font-semibold border-b whitespace-nowrap ${
-          isLight ? "border-indigo-500/25" : "border-white/10"
-        }`}>{children}</th>
-      ),
-      td: ({ children }) => (
-        <td className={`px-3 py-2 border-b ${
-          isLight ? "border-indigo-500/15 text-black" : "border-white/[0.05] text-slate-200"
-        }`}>{children}</td>
-      ),
-      tr: ({ children }) => (
-        <tr className={`transition-colors ${isLight ? "hover:bg-slate-50" : "hover:bg-white/[0.03]"}`}>{children}</tr>
-      ),
-      blockquote: ({ children }) => (
-        <blockquote className={`my-2.5 border-l-2 rounded-r-xl px-3.5 py-2 text-xs not-italic [&>p]:m-0 ${
-          isLight
-            ? "border-violet-500 bg-violet-50 text-black"
-            : "border-cyan-400 bg-cyan-500/[0.07] text-slate-200"
-        }`}>
-          {children}
-        </blockquote>
-      ),
-      hr: () => (
-        <hr className={`my-3 h-px border-0 bg-gradient-to-r from-transparent to-transparent ${
-          isLight ? "via-slate-300" : "via-white/15"
-        }`} />
-      ),
-      pre: ({ children }) => (
-        <pre className={`my-2 overflow-x-auto max-w-full rounded-xl border p-3 text-xs ${
-          isLight ? "bg-slate-100 border-indigo-500/25 text-black" : "bg-black/40 border-white/10"
-        }`}>
-          {children}
-        </pre>
-      ),
-      code: ({ children }) => (
-        <code className={`px-1.5 py-0.5 rounded-md border text-[11px] font-mono whitespace-pre-wrap break-words ${
-          isLight
-            ? "bg-violet-100 text-violet-900 border-violet-300"
-            : "bg-violet-500/15 text-cyan-200 border-violet-500/20"
-        }`}>
-          {children}
-        </code>
-      ),
-      a: ({ href, children }) => (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`underline underline-offset-2 ${
-            isLight
-              ? "text-violet-700 hover:text-violet-900 decoration-violet-400"
-              : "text-cyan-300 hover:text-cyan-200 decoration-cyan-400/40"
-          }`}
-        >
-          {children}
-        </a>
-      ),
-    }}
-  >
-    {msg.text}
-  </ReactMarkdown>
+  <MemoizedMarkdown text={msg.text} isLight={isLight} />
 </div>
 )}
   {msg.role === "assistant" && (
@@ -3542,18 +3660,27 @@ const handleScroll = () => {
           </div>
           <textarea
             ref={inputRef}
-            autoFocus
             rows={1}
             value={input}
             onChange={(e) =>
               setInput(e.target.value)
             }
-            onInput={(e) =>
-              setInput((e.target as HTMLTextAreaElement).value)
-            }
             onCompositionEnd={(e) =>
               setInput((e.target as HTMLTextAreaElement).value)
             }
+            onFocus={() => {
+              if (isFullScreen && typeof window !== "undefined") {
+                requestAnimationFrame(() => {
+                  if (window.scrollY !== 0 || window.scrollX !== 0) {
+                    window.scrollTo(0, 0);
+                  }
+                  if (isNearBottomRef.current && messagesContainerRef.current) {
+                    messagesContainerRef.current.scrollTop =
+                      messagesContainerRef.current.scrollHeight;
+                  }
+                });
+              }
+            }}
             onPaste={(e) => {
               const items = e.clipboardData?.items;
               if (!items) return;
