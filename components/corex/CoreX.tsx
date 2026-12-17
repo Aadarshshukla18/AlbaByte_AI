@@ -1,5 +1,5 @@
 "use client";
-import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight } from "lucide-react";
+import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight, Folder, FolderPlus, ArrowLeft, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, memo, useDeferredValue } from "react";
 import type { Components } from "react-markdown";
@@ -146,9 +146,29 @@ type InvoiceItem = {
   company_address?: string;
 };
 
+type ProjectFileRecord = {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  textContent: string;
+  createdAt: number;
+};
+
+type ProjectRecord = {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+  files: ProjectFileRecord[];
+};
+
 type ChatSession = {
   id: string;
   title: string;
+  titleSource?: "placeholder" | "auto" | "manual";
+  titleUpdatedAtMsgCount?: number;
   createdAt: number;
   updatedAt: number;
   messages: Message[];
@@ -156,20 +176,19 @@ type ChatSession = {
   locked?: boolean;
   archived?: boolean;
   project?: string;
+  projectId?: string;
 };
 
-function generateChatTitle(text: string): string {
-  const cleaned = text
-    .replace(/\s+/g, " ")
-    .replace(/^(hi|hello|hey|please|can you|show me|show my|give me|get me|tell me about)\s+/i, "")
-    .trim();
-  const base = cleaned || text.trim() || "New Chat";
-  const titled = base.charAt(0).toUpperCase() + base.slice(1);
-  return titled.length > 38 ? titled.slice(0, 38).trimEnd() + "…" : titled;
+function generateChatTitle(): string {
+  return "New Chat";
 }
 
 function makeChatId(): string {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function makeProjectId(): string {
+  return `proj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 type ThinkingStep = {
@@ -931,7 +950,7 @@ function sanitizeChatsForStorage(list: ChatSession[]): ChatSession[] {
   }));
 }
 
-const resetChat = () => {
+const resetChat = (targetProjectId?: string) => {
   abortActiveRequest();
   const prevId = activeChatIdRef.current;
   const newId = makeChatId();
@@ -940,6 +959,13 @@ const resetChat = () => {
   setExpandedThinking({});
   setEditingUserIdx(null);
   setEditingUserText("");
+  if (typeof targetProjectId === "string") {
+    setActiveProjectId(targetProjectId || null);
+    setProjectWorkspaceOpen(false);
+  } else {
+    setActiveProjectId(null);
+    setProjectWorkspaceOpen(false);
+  }
   if (typeof window !== "undefined" && prevId && messages.length > 0) {
     if (window.history.state?.corexChatId !== prevId) {
       window.history.replaceState({ ...(window.history.state || {}), corexChatId: prevId }, "");
@@ -960,6 +986,8 @@ const selectChat = (id: string) => {
   abortActiveRequest();
   setActiveChatId(found.id);
   setMessages(found.messages || []);
+  setActiveProjectId(found.projectId || null);
+  setProjectWorkspaceOpen(false);
   setExpandedThinking({});
   setEditingUserIdx(null);
   setEditingUserText("");
@@ -980,9 +1008,29 @@ const selectChat = (id: string) => {
 
 const [menuChatId, setMenuChatId] = useState<string | null>(null);
 const [projectMenuChatId, setProjectMenuChatId] = useState<string | null>(null);
+const [projects, setProjects] = useState<ProjectRecord[]>([]);
+const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+const [projectWorkspaceOpen, setProjectWorkspaceOpen] = useState<boolean>(false);
+const [projectsLoading, setProjectsLoading] = useState<boolean>(false);
+const [projectsError, setProjectsError] = useState<string | null>(null);
+const [projectFileUploading, setProjectFileUploading] = useState<boolean>(false);
+const [newProjectModalOpen, setNewProjectModalOpen] = useState<boolean>(false);
+const [newProjectName, setNewProjectName] = useState<string>("");
+const [newProjectDesc, setNewProjectDesc] = useState<string>("");
+const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
+const [renameProjectValue, setRenameProjectValue] = useState<string>("");
+const [menuProjectId, setMenuProjectId] = useState<string | null>(null);
+const projectFileInputRef = useRef<HTMLInputElement | null>(null);
+const deletedProjectsRef = useRef<Record<string, number>>({});
+const titleGenInFlightRef = useRef<Record<string, boolean>>({});
+const activeProjectIdRef = useRef<string | null>(null);
 
 useEffect(() => {
-  if (!showSidebarMenu && !menuChatId && !projectMenuChatId && !showPlusMenu) return;
+  activeProjectIdRef.current = activeProjectId;
+}, [activeProjectId]);
+
+useEffect(() => {
+  if (!showSidebarMenu && !menuChatId && !projectMenuChatId && !showPlusMenu && !menuProjectId) return;
   const handleOutsideClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest?.("[data-corex-menu]")) return;
@@ -990,6 +1038,7 @@ useEffect(() => {
     setMenuChatId(null);
     setProjectMenuChatId(null);
     setShowPlusMenu(false);
+    setMenuProjectId(null);
   };
   const handleEsc = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -997,6 +1046,7 @@ useEffect(() => {
       setMenuChatId(null);
       setProjectMenuChatId(null);
       setShowPlusMenu(false);
+      setMenuProjectId(null);
     }
   };
   document.addEventListener("mousedown", handleOutsideClick);
@@ -1005,13 +1055,244 @@ useEffect(() => {
     document.removeEventListener("mousedown", handleOutsideClick);
     document.removeEventListener("keydown", handleEsc);
   };
-}, [showSidebarMenu, menuChatId, projectMenuChatId, showPlusMenu]);
+}, [showSidebarMenu, menuChatId, projectMenuChatId, showPlusMenu, menuProjectId]);
 const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
 const [renameValue, setRenameValue] = useState<string>("");
 const [showArchived, setShowArchived] = useState<boolean>(false);
 const [shareToast, setShareToast] = useState<string | null>(null);
 
-const PROJECT_OPTIONS = ["General", "Leads & Sales", "HRMS", "Finance & GST", "Documents"];
+const projectsStorageKey = storageKey.replace("corex_chats_", "corex_projects_");
+
+const persistProjectsLocal = (nextProjects: ProjectRecord[]) => {
+  try {
+    localStorage.setItem(projectsStorageKey, JSON.stringify(nextProjects));
+  } catch {}
+};
+
+const callProjectsApi = async (payload: Record<string, any>) => {
+  const token = corebaseToken || localStorage.getItem("corebase_token") || "";
+  if (!token) return null;
+  const doReq = (authToken: string) =>
+    fetch("/api/corex/projects", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  let r = await doReq(token);
+  if (r.status === 401) {
+    const fresh = await getFreshAuthToken(true);
+    if (fresh && fresh !== token) r = await doReq(fresh);
+  }
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    throw new Error(err?.error || "Project request failed");
+  }
+  return r.json();
+};
+
+const createProject = async (name: string, description = "") => {
+  const cleanName = name.trim();
+  if (!cleanName) return;
+  const now = Date.now();
+  const newProj: ProjectRecord = {
+    id: makeProjectId(),
+    name: cleanName.slice(0, 80),
+    description: description.trim().slice(0, 300),
+    createdAt: now,
+    updatedAt: now,
+    files: [],
+  };
+  setProjectsError(null);
+  setProjects((prev) => {
+    const next = [newProj, ...prev];
+    persistProjectsLocal(next);
+    return next;
+  });
+  setActiveProjectId(newProj.id);
+  setProjectWorkspaceOpen(true);
+  setNewProjectModalOpen(false);
+  setNewProjectName("");
+  setNewProjectDesc("");
+  if (typeof window !== "undefined" && window.innerWidth < 768) {
+    setSidebarOpen(false);
+  }
+  setDockedSidebarOpen(false);
+  try {
+    const res = await callProjectsApi({
+      action: "create",
+      id: newProj.id,
+      name: newProj.name,
+      description: newProj.description,
+    });
+    if (Array.isArray(res?.projects)) {
+      setProjects(res.projects);
+      persistProjectsLocal(res.projects);
+    }
+  } catch (err: any) {
+    setProjectsError(err?.message || "Saved locally; cloud sync pending");
+  }
+};
+
+const renameProject = async (projectId: string, nextName: string) => {
+  const clean = nextName.trim();
+  setRenamingProjectId(null);
+  if (!clean) return;
+  const now = Date.now();
+  setProjects((prev) => {
+    const next = prev.map((p) => (p.id === projectId ? { ...p, name: clean, updatedAt: now } : p));
+    persistProjectsLocal(next);
+    return next;
+  });
+  setChats((prev) => {
+    const updated = prev.map((c) => (c.projectId === projectId ? { ...c, project: clean } : c));
+    persistChatsList(updated);
+    return updated;
+  });
+  try {
+    const res = await callProjectsApi({ action: "rename", projectId, name: clean });
+    if (Array.isArray(res?.projects)) {
+      setProjects(res.projects);
+      persistProjectsLocal(res.projects);
+    }
+  } catch {}
+};
+
+const deleteProject = async (projectId: string) => {
+  setMenuProjectId(null);
+  deletedProjectsRef.current[projectId] = Date.now();
+  setProjects((prev) => {
+    const next = prev.filter((p) => p.id !== projectId);
+    persistProjectsLocal(next);
+    return next;
+  });
+  setChats((prev) => {
+    const updated = prev.map((c) =>
+      c.projectId === projectId ? { ...c, projectId: undefined, project: undefined } : c
+    );
+    persistChatsList(updated);
+    return updated;
+  });
+  if (activeProjectId === projectId) {
+    setActiveProjectId(null);
+    setProjectWorkspaceOpen(false);
+  }
+  try {
+    const res = await callProjectsApi({ action: "delete", projectId });
+    if (Array.isArray(res?.projects)) {
+      setProjects(res.projects);
+      persistProjectsLocal(res.projects);
+    }
+  } catch {}
+};
+
+const openProjectWorkspace = (projectId: string) => {
+  abortActiveRequest();
+  setActiveProjectId(projectId);
+  setProjectWorkspaceOpen(true);
+  setMessages([]);
+  setActiveChatId(makeChatId());
+  if (typeof window !== "undefined" && window.innerWidth < 768) {
+    setSidebarOpen(false);
+  }
+  setDockedSidebarOpen(false);
+};
+
+const assignChatToProject = (chatId: string, proj: ProjectRecord | null) => {
+  updateChatMeta(chatId, {
+    projectId: proj ? proj.id : undefined,
+    project: proj ? proj.name : undefined,
+  });
+  setProjectMenuChatId(null);
+  setMenuChatId(null);
+};
+
+const handleProjectFileUpload = async (projectId: string, fileList: FileList | null) => {
+  if (!fileList || fileList.length === 0) return;
+  setProjectFileUploading(true);
+  setProjectsError(null);
+  try {
+    for (const file of Array.from(fileList).slice(0, 5)) {
+      const isTextLike =
+        file.type.startsWith("text/") ||
+        /\.(txt|md|csv|json|ts|tsx|js|jsx|py|sql|html|css)$/i.test(file.name);
+      const textContent = isTextLike ? await file.text() : undefined;
+      let base64Data = "";
+      if (!isTextLike) {
+        base64Data = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result || "");
+            resolve(raw.includes(",") ? raw.split(",")[1] : raw);
+          };
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(file);
+        });
+      }
+      const localRecord: ProjectFileRecord = {
+        id: `pfile-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        textContent: textContent ? textContent.slice(0, 28000) : `[Uploaded file: ${file.name}]`,
+        createdAt: Date.now(),
+      };
+      const res = await callProjectsApi({
+        action: "add_file",
+        projectId,
+        file: {
+          id: localRecord.id,
+          name: file.name,
+          mimeType: localRecord.mimeType,
+          sizeBytes: file.size,
+          textContent,
+          data: base64Data || undefined,
+        },
+      }).catch(() => null);
+
+      if (Array.isArray(res?.projects)) {
+        setProjects(res.projects);
+        persistProjectsLocal(res.projects);
+      } else {
+        setProjects((prev) => {
+          const next = prev.map((p) =>
+            p.id === projectId
+              ? { ...p, updatedAt: Date.now(), files: [localRecord, ...(p.files || [])] }
+              : p
+          );
+          persistProjectsLocal(next);
+          return next;
+        });
+      }
+    }
+  } catch (err: any) {
+    setProjectsError(err?.message || "Failed to upload project file");
+  } finally {
+    setProjectFileUploading(false);
+    if (projectFileInputRef.current) projectFileInputRef.current.value = "";
+  }
+};
+
+const removeProjectFile = async (projectId: string, fileId: string) => {
+  setProjects((prev) => {
+    const next = prev.map((p) =>
+      p.id === projectId
+        ? { ...p, updatedAt: Date.now(), files: (p.files || []).filter((f) => f.id !== fileId) }
+        : p
+    );
+    persistProjectsLocal(next);
+    return next;
+  });
+  try {
+    const res = await callProjectsApi({ action: "remove_file", projectId, fileId });
+    if (Array.isArray(res?.projects)) {
+      setProjects(res.projects);
+      persistProjectsLocal(res.projects);
+    }
+  } catch {}
+};
 
 const mergeChatListsClient = (
   cloudChats: ChatSession[],
@@ -1147,7 +1428,7 @@ const startRenameChat = (chat: ChatSession) => {
 const commitRenameChat = (id: string) => {
   const next = renameValue.trim();
   if (next) {
-    updateChatMeta(id, { title: next });
+    updateChatMeta(id, { title: next, titleSource: "manual" });
   }
   setRenamingChatId(null);
 };
@@ -1564,10 +1845,55 @@ const cancelEmailPreview = (
   }, [mounted, corebaseToken]);
 
   useEffect(() => {
+    if (!mounted) return;
+    const pKey = storageKey.replace("corex_chats_", "corex_projects_");
+    let localProjects: ProjectRecord[] = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(pKey) || "[]");
+      if (Array.isArray(saved)) {
+        localProjects = saved;
+        setProjects(saved);
+      }
+    } catch {}
+
+    if (!corebaseToken) return;
+    setProjectsLoading(true);
+    fetch("/api/corex/projects", {
+      headers: { Authorization: `Bearer ${corebaseToken}` },
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!res?.synced) return;
+        const cloud: ProjectRecord[] = Array.isArray(res.projects) ? res.projects : [];
+        const deletedMap: Record<string, number> = res.deleted || {};
+        const byId = new Map<string, ProjectRecord>();
+        for (const p of [...cloud, ...localProjects]) {
+          if (!p?.id) continue;
+          const delTs = deletedMap[p.id] || deletedProjectsRef.current[p.id];
+          if (delTs && (p.updatedAt || 0) <= delTs) continue;
+          const existing = byId.get(p.id);
+          if (!existing || (p.updatedAt || 0) > (existing.updatedAt || 0)) {
+            byId.set(p.id, p);
+          }
+        }
+        const merged = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        setProjects(merged);
+        try {
+          localStorage.setItem(pKey, JSON.stringify(merged));
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => setProjectsLoading(false));
+  }, [mounted, storageKey, corebaseToken]);
+
+  useEffect(() => {
     if (!mounted || !activeChatId || messages.length === 0) return;
 
-    const firstUserMsg = messages.find((m) => m.role === "user")?.text || "New Chat";
-    const autoTitle = generateChatTitle(firstUserMsg);
+    const currentProjectId = activeProjectIdRef.current || undefined;
+    const currentProjectObj = currentProjectId
+      ? projects.find((p) => p.id === currentProjectId)
+      : undefined;
 
     setChats((prev) => {
       const existing = prev.find((c) => c.id === activeChatId);
@@ -1581,7 +1907,10 @@ const cancelEmailPreview = (
           c.id === activeChatId
             ? {
                 ...c,
-                title: c.title && c.title !== "New Chat" ? c.title : autoTitle,
+                title: c.title || generateChatTitle(),
+                titleSource: c.titleSource || "placeholder",
+                projectId: c.projectId || currentProjectId,
+                project: c.project || currentProjectObj?.name,
                 updatedAt: now,
                 messages,
               }
@@ -1591,7 +1920,11 @@ const cancelEmailPreview = (
         updated = [
           {
             id: activeChatId,
-            title: autoTitle,
+            title: generateChatTitle(),
+            titleSource: "placeholder",
+            titleUpdatedAtMsgCount: 0,
+            projectId: currentProjectId,
+            project: currentProjectObj?.name,
             createdAt: now,
             updatedAt: now,
             messages,
@@ -1607,7 +1940,71 @@ const cancelEmailPreview = (
       void pushChatsToCloud(safe);
       return updated;
     });
-  }, [messages, activeChatId, mounted, storageKey, corebaseToken]);
+  }, [messages, activeChatId, mounted, storageKey, corebaseToken, projects]);
+
+  // AI-Powered Automatic Chat Title Generation & Topic-Shift Updates
+  useEffect(() => {
+    if (!mounted || !activeChatId || loading) return;
+    const hasAssistant = messages.some((m) => m.role === "assistant" && m.text?.trim());
+    if (!hasAssistant) return;
+
+    const targetChat = chats.find((c) => c.id === activeChatId);
+    if (!targetChat || targetChat.titleSource === "manual") return;
+
+    const needsInitialTitle =
+      !targetChat.title ||
+      targetChat.title === "New Chat" ||
+      targetChat.titleSource === "placeholder" ||
+      !targetChat.titleSource;
+
+    const msgCount = messages.length;
+    const lastCount = targetChat.titleUpdatedAtMsgCount || 0;
+    const needsTopicShiftCheck = !needsInitialTitle && msgCount - lastCount >= 6;
+
+    if (!needsInitialTitle && !needsTopicShiftCheck) return;
+    if (titleGenInFlightRef.current[activeChatId]) return;
+
+    titleGenInFlightRef.current[activeChatId] = true;
+    const chatIdForReq = activeChatId;
+    const projName =
+      projects.find((p) => p.id === (targetChat.projectId || activeProjectIdRef.current))?.name ||
+      targetChat.project ||
+      "";
+
+    fetch("/api/corex/title", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: messages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+        currentTitle: needsInitialTitle ? "" : targetChat.title,
+        allowUpdate: needsTopicShiftCheck,
+        projectName: projName,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!res?.title) return;
+        setChats((prev) => {
+          const updated = prev.map((c) =>
+            c.id === chatIdForReq && c.titleSource !== "manual"
+              ? {
+                  ...c,
+                  title: res.changed || needsInitialTitle ? res.title : c.title,
+                  titleSource: "auto" as const,
+                  titleUpdatedAtMsgCount: msgCount,
+                  updatedAt: Date.now(),
+                }
+              : c
+          );
+          persistChatsList(updated);
+          return updated;
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        titleGenInFlightRef.current[chatIdForReq] = false;
+      });
+  }, [mounted, activeChatId, loading, messages, chats, projects]);
 
   const applyAccountSession = (acc: { id: string; email: string; full_name: string; token: string }) => {
     localStorage.setItem("corebase_token", acc.token);
@@ -1785,7 +2182,50 @@ const cancelEmailPreview = (
 
       if (activeRequestIdRef.current !== reqId) return;
 
-      const otherChats = chats.filter((c) => !c.archived && c.id !== activeChatId);
+      setProjectWorkspaceOpen(false);
+
+      const currentChatObj = chats.find((c) => c.id === activeChatId);
+      const effectiveProjId = currentChatObj?.projectId || activeProjectIdRef.current;
+      const activeProjectObj = effectiveProjId
+        ? projects.find((p) => p.id === effectiveProjId)
+        : undefined;
+
+      const projectContext = activeProjectObj
+        ? {
+            projectId: activeProjectObj.id,
+            projectName: activeProjectObj.name,
+            description: activeProjectObj.description || "",
+            files: (activeProjectObj.files || []).slice(0, 8).map((f) => ({
+              name: f.name,
+              mimeType: f.mimeType,
+              textContent: f.textContent,
+            })),
+            conversations: chats
+              .filter(
+                (c) =>
+                  !c.archived &&
+                  c.id !== activeChatId &&
+                  (c.projectId === activeProjectObj.id || c.project === activeProjectObj.name)
+              )
+              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+              .slice(0, 10)
+              .map((c) => ({
+                title: c.title,
+                turns: (c.messages || []).slice(-6).map((m) => ({
+                  role: m.role,
+                  text: String(m.text || "").replace(/\s+/g, " ").slice(0, 260),
+                })),
+              })),
+          }
+        : undefined;
+
+      const otherChats = chats.filter(
+        (c) =>
+          !c.archived &&
+          c.id !== activeChatId &&
+          (!activeProjectObj ||
+            (c.projectId !== activeProjectObj.id && c.project !== activeProjectObj.name))
+      );
       const pinnedSummaries = otherChats
         .filter((c) => c.pinned)
         .slice(0, 5)
@@ -1824,6 +2264,7 @@ const cancelEmailPreview = (
             .slice(-12)
             .map((m) => ({ role: m.role, text: m.text })),
           savedChatsContext: savedChatsContext || undefined,
+          projectContext,
           attachments:
             attachedList.length > 0
               ? attachedList.map((a) => ({
@@ -2337,7 +2778,7 @@ useEffect(() => {
 
             <button
               type="button"
-              onClick={resetChat}
+              onClick={() => resetChat()}
               title="New Chat"
               aria-label="New Chat"
               className="p-2.5 rounded-xl bg-white/[0.06] hover:bg-violet-500/20 text-slate-200 hover:text-white border border-white/10 transition-colors cursor-pointer"
@@ -2457,7 +2898,7 @@ useEffect(() => {
 
             <button
               type="button"
-              onClick={resetChat}
+              onClick={() => resetChat()}
               className="w-full flex items-center justify-center gap-2 text-xs font-semibold py-2.5 px-3 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-lg shadow-violet-950/50 transition-all cursor-pointer"
             >
               <Plus className="h-4 w-4" />
@@ -2486,6 +2927,7 @@ useEffect(() => {
             onClick={() => {
               setMenuChatId(null);
               setProjectMenuChatId(null);
+              setMenuProjectId(null);
             }}
             className="flex-1 overflow-y-auto p-2.5 space-y-1 [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.3)_transparent]"
           >
@@ -2494,6 +2936,169 @@ useEffect(() => {
                 {shareToast}
               </div>
             )}
+
+            {/* Projects Section (ChatGPT-style) */}
+            <div className="mb-3 pb-2 border-b border-white/[0.06]">
+              <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Folder className="h-3.5 w-3.5 text-violet-400" />
+                  Projects
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewProjectName("");
+                    setNewProjectDesc("");
+                    setNewProjectModalOpen(true);
+                  }}
+                  title="New Project"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 transition-colors cursor-pointer"
+                >
+                  <FolderPlus className="h-3 w-3" />
+                  New Project
+                </button>
+              </div>
+
+              {projectsLoading && projects.length === 0 ? (
+                <div className="px-3 py-2 text-[11px] text-slate-500 flex items-center gap-1.5">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Loading projects...
+                </div>
+              ) : projects.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setNewProjectModalOpen(true)}
+                  className="w-full text-left px-3 py-2 rounded-lg text-[11px] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200 transition-colors cursor-pointer"
+                >
+                  + Create your first project workspace
+                </button>
+              ) : (
+                <div className="space-y-0.5 mt-0.5">
+                  {projects
+                    .filter((p) => {
+                      const needle = deferredChatSearch.trim().toLowerCase();
+                      return !needle || p.name.toLowerCase().includes(needle);
+                    })
+                    .map((proj) => {
+                      const isProjActive = activeProjectId === proj.id;
+                      const isProjMenu = menuProjectId === proj.id;
+                      const isRenamingProj = renamingProjectId === proj.id;
+                      const projChatCount = chats.filter(
+                        (c) => !c.archived && (c.projectId === proj.id || c.project === proj.name)
+                      ).length;
+
+                      return (
+                        <div
+                          key={proj.id}
+                          onClick={() => {
+                            if (!isRenamingProj) openProjectWorkspace(proj.id);
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !isRenamingProj) openProjectWorkspace(proj.id);
+                          }}
+                          className={`relative group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-[13px] cursor-pointer transition-colors ${
+                            isProjActive
+                              ? "bg-violet-500/15 text-white font-medium border border-violet-500/25"
+                              : "text-slate-300 hover:bg-white/[0.05] hover:text-white border border-transparent"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <FolderOpen
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                isProjActive ? "text-cyan-300" : "text-violet-400/80"
+                              }`}
+                            />
+                            {isRenamingProj ? (
+                              <input
+                                autoFocus
+                                value={renameProjectValue}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => setRenameProjectValue(e.target.value)}
+                                onBlur={() => renameProject(proj.id, renameProjectValue)}
+                                onKeyDown={(e) => {
+                                  e.stopPropagation();
+                                  if (e.key === "Enter") renameProject(proj.id, renameProjectValue);
+                                  if (e.key === "Escape") setRenamingProjectId(null);
+                                }}
+                                className="w-full bg-[#0d1426] border border-violet-500/60 rounded px-1.5 py-0.5 text-xs text-white outline-none"
+                              />
+                            ) : (
+                              <span className="truncate">{proj.name}</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {projChatCount > 0 && !isProjMenu && (
+                              <span className="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-white/[0.04]">
+                                {projChatCount}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              data-corex-menu
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuChatId(null);
+                                setShowSidebarMenu(false);
+                                setMenuProjectId(isProjMenu ? null : proj.id);
+                              }}
+                              aria-label="Project options"
+                              className={`p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition-all ${
+                                isProjMenu ? "opacity-100 bg-white/10 text-white" : "opacity-0 group-hover:opacity-100"
+                              }`}
+                            >
+                              <MoreHorizontal className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {isProjMenu && (
+                            <div
+                              data-corex-menu
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-2 top-full mt-1 w-44 rounded-xl bg-[#141926] border border-white/15 p-1.5 shadow-2xl z-50 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuProjectId(null);
+                                  resetChat(proj.id);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-cyan-300"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                New Chat in Project
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingProjectId(proj.id);
+                                  setRenameProjectValue(proj.name);
+                                  setMenuProjectId(null);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Rename Project
+                              </button>
+                              <div className="my-1 border-t border-white/10" />
+                              <button
+                                type="button"
+                                onClick={() => deleteProject(proj.id)}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-red-400 hover:bg-red-500/15 hover:text-red-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete Project
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
             {(() => {
               const searchNeedle = deferredChatSearch.trim().toLowerCase();
               const matchesSearch = (c: ChatSession) =>
@@ -2652,23 +3257,44 @@ useEffect(() => {
                             <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                           </button>
                           {projectMenuChatId === chat.id && (
-                            <div className="mt-1 ml-2 pl-2 border-l border-white/10 space-y-0.5">
-                              {PROJECT_OPTIONS.map((proj) => (
+                            <div className="mt-1 ml-2 pl-2 border-l border-white/10 space-y-0.5 max-h-40 overflow-y-auto">
+                              {projects.length === 0 ? (
                                 <button
-                                  key={proj}
                                   type="button"
                                   onClick={() => {
-                                    updateChatMeta(chat.id, { project: proj });
-                                    setProjectMenuChatId(null);
                                     setMenuChatId(null);
+                                    setProjectMenuChatId(null);
+                                    setNewProjectModalOpen(true);
                                   }}
-                                  className={`w-full text-left px-2 py-1 rounded-md text-[11px] hover:bg-white/10 ${
-                                    chat.project === proj ? "text-cyan-300 font-semibold" : "text-slate-300"
-                                  }`}
+                                  className="w-full text-left px-2 py-1 rounded-md text-[11px] text-violet-300 hover:bg-white/10"
                                 >
-                                  {proj}
+                                  + Create a project
                                 </button>
-                              ))}
+                              ) : (
+                                projects.map((proj) => (
+                                  <button
+                                    key={proj.id}
+                                    type="button"
+                                    onClick={() => assignChatToProject(chat.id, proj)}
+                                    className={`w-full text-left px-2 py-1 rounded-md text-[11px] hover:bg-white/10 truncate ${
+                                      chat.projectId === proj.id || chat.project === proj.name
+                                        ? "text-cyan-300 font-semibold"
+                                        : "text-slate-300"
+                                    }`}
+                                  >
+                                    {proj.name}
+                                  </button>
+                                ))
+                              )}
+                              {(chat.projectId || chat.project) && (
+                                <button
+                                  type="button"
+                                  onClick={() => assignChatToProject(chat.id, null)}
+                                  className="w-full text-left px-2 py-1 rounded-md text-[11px] text-amber-300 hover:bg-white/10"
+                                >
+                                  Remove from project
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -2907,11 +3533,30 @@ useEffect(() => {
         ) : (
           <div />
         )}
+        {(() => {
+          const activeProj = projects.find((p) => p.id === activeProjectId);
+          if (!activeProj) return null;
+          return (
+            <button
+              type="button"
+              onClick={() => openProjectWorkspace(activeProj.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border truncate max-w-[200px] sm:max-w-xs cursor-pointer transition-colors ${
+                isLight
+                  ? "bg-violet-50 border-violet-300 text-violet-800 hover:bg-violet-100"
+                  : "bg-violet-500/15 border-violet-500/35 text-violet-200 hover:bg-violet-500/25"
+              }`}
+              title={`Open ${activeProj.name} workspace`}
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+              <span className="truncate">{activeProj.name}</span>
+            </button>
+          );
+        })()}
         <div className="flex items-center gap-2 ml-auto">
           <button
             type="button"
-            onClick={resetChat}
-            title="New Chat"
+            onClick={() => resetChat(activeProjectId || undefined)}
+            title={activeProjectId ? "New Chat in Project" : "New Chat"}
             aria-label="New Chat"
             className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
               isLight
@@ -2946,7 +3591,191 @@ useEffect(() => {
   className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-2 sm:py-3 rounded-b-3xl flex flex-col [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.4)_transparent]"
 >
         <div className={`${isFullScreen ? "max-w-4xl mx-auto w-full" : "w-full"} ${messages.length === 0 ? "my-auto py-2" : "pt-2 sm:pt-4 space-y-4"}`}>
-        {messages.length === 0 && (
+        {messages.length === 0 && projectWorkspaceOpen && activeProjectId && (() => {
+          const activeProj = projects.find((p) => p.id === activeProjectId);
+          if (!activeProj) return null;
+          const projChats = chats
+            .filter((c) => !c.archived && (c.projectId === activeProj.id || c.project === activeProj.name))
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+          return (
+            <div className="cx-fade-up w-full max-w-3xl mx-auto py-3 px-1 space-y-5">
+              {/* Project Workspace Header */}
+              <div className={`rounded-2xl border p-4 sm:p-5 ${
+                isLight ? "bg-white border-indigo-500/25 shadow-sm" : "bg-[#0c1324]/90 border-white/10"
+              }`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-600/30 to-cyan-500/20 border border-violet-500/35 flex items-center justify-center shrink-0">
+                      <FolderOpen className="h-5 w-5 text-cyan-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className={`text-lg sm:text-xl font-bold truncate ${isLight ? "text-slate-900" : "text-white"}`}>
+                          {activeProj.name}
+                        </h2>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                          Project Workspace
+                        </span>
+                      </div>
+                      <p className={`text-xs mt-1 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
+                        {activeProj.description || "Shared project memory & files — all chats here remember your project context."}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => resetChat()}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
+                        isLight ? "border-slate-300 text-slate-700 hover:bg-slate-100" : "border-white/10 text-slate-300 hover:bg-white/10"
+                      }`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      All Chats
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => resetChat(activeProj.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-violet-600 to-cyan-500 text-white hover:opacity-95 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Chat
+                    </button>
+                  </div>
+                </div>
+
+                {projectsError && (
+                  <div className="mt-3 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+                    {projectsError}
+                  </div>
+                )}
+              </div>
+
+              {/* Project Files */}
+              <div className={`rounded-2xl border p-4 ${
+                isLight ? "bg-white border-indigo-500/20" : "bg-[#0c1324]/80 border-white/10"
+              }`}>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className={`text-xs font-semibold uppercase tracking-wider ${isLight ? "text-slate-700" : "text-slate-300"}`}>
+                      Project Files ({activeProj.files?.length || 0})
+                    </h3>
+                    <p className={`text-[11px] ${isLight ? "text-slate-500" : "text-slate-400"}`}>
+                      Uploaded documents are available to every chat inside {activeProj.name}.
+                    </p>
+                  </div>
+                  <input
+                    ref={projectFileInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.txt,.md,.csv,.json,.doc,.docx,.xls,.xlsx,text/*,image/*"
+                    onChange={(e) => handleProjectFileUpload(activeProj.id, e.target.files)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={projectFileUploading}
+                    onClick={() => projectFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] hover:bg-violet-500/20 text-slate-200 border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {projectFileUploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-cyan-300" />
+                    )}
+                    {projectFileUploading ? "Uploading..." : "Add Files"}
+                  </button>
+                </div>
+
+                {!activeProj.files || activeProj.files.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-white/10 rounded-xl">
+                    No project files yet. Add specs, docs, PDFs, or spreadsheets for CoreX to reference.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeProj.files.map((f) => (
+                      <div
+                        key={f.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="h-4 w-4 text-violet-300 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-white truncate">{f.name}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {Math.max(1, Math.round((f.sizeBytes || 1024) / 1024))} KB
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeProjectFile(activeProj.id, f.id)}
+                          title="Remove file"
+                          className="p-1 rounded-md hover:bg-red-500/20 text-slate-400 hover:text-red-300 transition-colors cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Project Conversations */}
+              <div className={`rounded-2xl border p-4 ${
+                isLight ? "bg-white border-indigo-500/20" : "bg-[#0c1324]/80 border-white/10"
+              }`}>
+                <h3 className={`text-xs font-semibold uppercase tracking-wider mb-3 ${isLight ? "text-slate-700" : "text-slate-300"}`}>
+                  Project Conversations ({projChats.length})
+                </h3>
+                {projChats.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-4 text-center border border-dashed border-white/10 rounded-xl">
+                    No conversations in this project yet. Type below to start your first project chat!
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {projChats.map((c) => (
+                      <div
+                        key={c.id}
+                        onClick={() => selectChat(c.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") selectChat(c.id);
+                        }}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <MessageSquare className="h-4 w-4 text-cyan-300 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">{c.title}</div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {c.messages?.length || 0} messages
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            assignChatToProject(c.id, null);
+                          }}
+                          title="Remove from project"
+                          className="text-[11px] text-slate-400 hover:text-amber-300 px-2 py-1 rounded-md hover:bg-white/10 shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+        {messages.length === 0 && !projectWorkspaceOpen && (
           <div className="cx-fade-up py-1 sm:py-2 text-center flex flex-col items-center">
             {chats.length === 0 ? (
               <div className="w-full max-w-2xl text-left py-2 sm:py-4 mb-2 px-1">
@@ -4009,6 +4838,79 @@ useEffect(() => {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {newProjectModalOpen && (
+        <div
+          onClick={() => setNewProjectModalOpen(false)}
+          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void createProject(newProjectName, newProjectDesc);
+            }}
+            className="w-full max-w-md rounded-2xl bg-[#0c1324] border border-white/15 p-5 shadow-2xl space-y-4 text-slate-200"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FolderPlus className="h-5 w-5 text-violet-400" />
+                <h3 className="text-base font-bold text-white">Create New Project</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewProjectModalOpen(false)}
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Project Name
+                </label>
+                <input
+                  autoFocus
+                  required
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="e.g. CoreBase Development"
+                  className="w-full rounded-xl bg-white/[0.04] border border-white/15 focus:border-violet-500/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Project Instructions / Goal (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={newProjectDesc}
+                  onChange={(e) => setNewProjectDesc(e.target.value)}
+                  placeholder="Describe what you're building or researching in this project..."
+                  className="w-full rounded-xl bg-white/[0.04] border border-white/15 focus:border-violet-500/60 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setNewProjectModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!newProjectName.trim()}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-violet-600 to-cyan-500 text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              >
+                Create Project
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

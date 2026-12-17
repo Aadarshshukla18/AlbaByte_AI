@@ -74,7 +74,55 @@ function isPureCasualAck(text: string): boolean {
 
 export async function POST(req: Request) {
   try {
-    const { message, userId, userEmail, corebaseToken, chatId, history, savedChatsContext, attachment, attachments } = await req.json();
+    const {
+      message,
+      userId,
+      userEmail,
+      corebaseToken,
+      chatId,
+      history,
+      savedChatsContext,
+      projectContext,
+      attachment,
+      attachments,
+    } = await req.json();
+
+    let formattedProjectContext = "";
+    if (projectContext && typeof projectContext === "object" && projectContext.projectName) {
+      const sections: string[] = [];
+      sections.push(`ACTIVE PROJECT: "${String(projectContext.projectName).trim()}"`);
+      if (projectContext.description) {
+        sections.push(`PROJECT DESCRIPTION: ${String(projectContext.description).trim()}`);
+      }
+      if (Array.isArray(projectContext.files) && projectContext.files.length > 0) {
+        const filesBlock = projectContext.files
+          .slice(0, 8)
+          .map(
+            (f: any) =>
+              `### Project File: ${f.name} (${f.mimeType || "file"})\n${String(f.textContent || "").slice(0, 6000)}`
+          )
+          .join("\n\n");
+        sections.push(`PROJECT FILES & DOCUMENTS:\n${filesBlock}`);
+      }
+      if (Array.isArray(projectContext.conversations) && projectContext.conversations.length > 0) {
+        const convBlock = projectContext.conversations
+          .slice(0, 10)
+          .map((c: any) => {
+            const turns = Array.isArray(c.turns)
+              ? c.turns
+                  .map(
+                    (t: any) =>
+                      `  - ${t.role === "user" ? "User" : "CoreX"}: ${String(t.text || "").slice(0, 260)}`
+                  )
+                  .join("\n")
+              : "";
+            return `• Project Chat "${c.title || "Untitled"}":\n${turns}`;
+          })
+          .join("\n\n");
+        sections.push(`PREVIOUS CONVERSATIONS IN THIS PROJECT:\n${convBlock}`);
+      }
+      formattedProjectContext = sections.join("\n\n");
+    }
     const allAttachments: any[] = Array.isArray(attachments) && attachments.length > 0
       ? attachments.filter((a: any) => a && (a.data || a.textContent)).slice(0, 6)
       : attachment && (attachment.data || attachment.textContent)
@@ -161,18 +209,28 @@ export async function POST(req: Request) {
               },
             };
 
-            // Rehydrate recent chat history & cross-chat memory (pinned + saved chats) if thread memory is empty
+            // Rehydrate recent chat history, active project memory, & cross-chat memory if thread memory is empty
             const inputMessages: any[] = [];
             try {
               const existingState = await candidateAgent.getState(runConfig);
               const existingLen = existingState?.values?.messages?.length || 0;
               if (existingLen === 0) {
+                if (formattedProjectContext) {
+                  inputMessages.push(
+                    new HumanMessage(
+                      `[ACTIVE PROJECT CONTEXT & MEMORY — HIGHEST PRIORITY]\nYou are currently working inside the user's dedicated project workspace. Prioritize this project's conversations, architecture, decisions, and uploaded project files over any unrelated global chat history.\n\n${formattedProjectContext}`
+                    ),
+                    new AIMessage(
+                      `Understood. I am working inside the "${projectContext?.projectName}" project and will prioritize its project files and previous project conversations.`
+                    )
+                  );
+                }
                 if (typeof savedChatsContext === "string" && savedChatsContext.trim()) {
                   inputMessages.push(
                     new HumanMessage(
-                      `[CROSS-CHAT MEMORY — User's Pinned & Saved Chats for reference only; use naturally if relevant]\n${savedChatsContext.trim()}`
+                      `[GLOBAL CROSS-CHAT MEMORY — Lower priority than active project; reference only if relevant]\n${savedChatsContext.trim()}`
                     ),
-                    new AIMessage("Noted, I have the context of your pinned and saved chats.")
+                    new AIMessage("Noted, I have the context of your saved chats.")
                   );
                 }
                 if (Array.isArray(history) && history.length > 0) {
@@ -183,6 +241,13 @@ export async function POST(req: Request) {
                     );
                   }
                 }
+              } else if (formattedProjectContext) {
+                inputMessages.push(
+                  new HumanMessage(
+                    `[UPDATED PROJECT CONTEXT FOR "${projectContext?.projectName}"]\n${formattedProjectContext.slice(0, 12000)}`
+                  ),
+                  new AIMessage("Got it, I have the latest project files and conversations in mind.")
+                );
               }
             } catch {}
             let userHumanMessage: HumanMessage;

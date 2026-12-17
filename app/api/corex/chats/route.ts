@@ -1,8 +1,11 @@
-import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { supabase } from "@/lib/supabase";
-import { verifyCoreBaseToken } from "@/lib/corebase-client";
+import {
+  extractBearerToken,
+  verifyUserToken,
+  getCanonicalUserIds,
+} from "@/lib/corex/authServer";
 
 const LOCAL_SYNC_DIR = path.join(process.cwd(), ".corex-sync");
 
@@ -32,6 +35,8 @@ async function writeLocalStore(userId: string, payload: StoredPayload): Promise<
 type StoredChat = {
   id: string;
   title?: string;
+  titleSource?: "placeholder" | "auto" | "manual";
+  titleUpdatedAtMsgCount?: number;
   createdAt?: number;
   updatedAt?: number;
   messages?: any[];
@@ -39,6 +44,7 @@ type StoredChat = {
   locked?: boolean;
   archived?: boolean;
   project?: string;
+  projectId?: string;
 };
 
 type StoredPayload = {
@@ -47,21 +53,6 @@ type StoredPayload = {
 };
 
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-function isUuid(val: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-}
-
-function toUserUuid(rawId: string): string {
-  if (isUuid(rawId)) return rawId;
-  const hash = crypto.createHash("sha256").update(`corex:${rawId}`).digest("hex");
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-}
-
-function extractBearerToken(req: Request): string {
-  const auth = req.headers.get("authorization") || "";
-  return auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-}
 
 function parseStoredPayload(raw: string | null | undefined): StoredPayload {
   try {
@@ -129,39 +120,9 @@ function mergeChatLists(
       return !delTs || (c.updatedAt || 0) > delTs;
     })
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-    .slice(0, 40);
+    .slice(0, 80);
 
   return { chats: mergedChats, deleted: mergedDeleted };
-}
-
-async function verifyUserToken(token: string): Promise<{ id: string; email?: string } | null> {
-  if (!token) return null;
-  try {
-    const { data, error } = await supabase.auth.getUser(token);
-    if (!error && data?.user?.id) {
-      return { id: data.user.id, email: data.user.email };
-    }
-  } catch {}
-  try {
-    const verified = await verifyCoreBaseToken(token);
-    if (verified && verified.id) {
-      return { id: String(verified.id), email: verified.email };
-    }
-  } catch {}
-  return null;
-}
-
-function getCanonicalUserIds(verified: { id: string; email?: string }): {
-  primaryId: string;
-  legacyId: string | null;
-} {
-  const email = verified.email?.trim().toLowerCase();
-  const primaryId = toUserUuid(email ? `email:${email}` : verified.id);
-  const legacyId = toUserUuid(verified.id);
-  return {
-    primaryId,
-    legacyId: legacyId !== primaryId ? legacyId : null,
-  };
 }
 
 export async function GET(req: Request) {
