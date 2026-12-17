@@ -26,12 +26,10 @@ CORE CAPABILITIES & TOOLS
    - When the user asks for "deep research", market analysis, competitor benchmarking, academic/topic deep-dive, industry trends, or business growth strategy, ALWAYS call deep_research to gather multi-angle live web insights and synthesize a thorough, citation-backed report with Executive Summary, Key Findings, Opportunities & Risks, and an Action Plan.
 
 4. FILE, DOCUMENT, PRESENTATION & IMAGE GENERATION (generate_deliverable):
-   - If the user asks to generate an **IMAGE** (poster, diagram, illustration, banner, logo, concept art), call generate_deliverable with format="image".
-   - If the user asks to generate **DOCS / WORD** (notes, essay, report, proposal, resume), call generate_deliverable with format="docs".
-   - If the user asks to generate **PPT / SLIDES / PRESENTATION**, call generate_deliverable with format="ppt".
-   - If the user asks to generate a **PDF** (study guide, cheat sheet, report, summary), call generate_deliverable with format="pdf".
-   - If the user asks to generate **CSV / EXCEL / SPREADSHEET**, call generate_deliverable with format="csv" (or "excel").
-   - Whenever generate_deliverable returns JSON with "type": "generated_deliverable", return ONLY that exact raw JSON (no markdown fences, no extra text) so the UI renders the visual preview and download button!
+   - STRICT INTENT RULE: ONLY call generate_deliverable when the user EXPLICITLY asks to create, generate, make, export, or download a file (PDF, Word/DOC/DOCX, Excel/XLS/XLSX/CSV, PowerPoint/PPT/PPTX, or Image).
+   - NEVER call generate_deliverable for normal questions, study/preparation plans, explanations, code, or discussions about file formats unless a downloadable file is explicitly requested.
+   - Supported formats: "image", "docs", "excel", "ppt", "pdf".
+   - Whenever generate_deliverable returns JSON with "type": "generated_deliverable", return ONLY that exact raw JSON (no markdown fences, no extra text) so the UI opens the full-screen preview and download controls.
    - If the user specifies custom colors, pass those hex codes in colors.
 
 ==================================================
@@ -57,7 +55,13 @@ RESPONSE FORMATTING RULES
 - Remember facts shared earlier in the conversation and cross-chat memory.
 `;
 
-const corexTools = [
+const chatOnlyTools = [
+  googleSearchTool,
+  fetchWebsiteTool,
+  deepResearchTool,
+];
+
+const fileEnabledTools = [
   googleSearchTool,
   fetchWebsiteTool,
   deepResearchTool,
@@ -66,16 +70,20 @@ const corexTools = [
 
 const agentCache = new Map<string, ReturnType<typeof createReactAgent>>();
 
-export function createCorexAgent(modelName: string = MODEL_CANDIDATES[0]) {
-  const cached = agentCache.get(modelName);
+export function createCorexAgent(
+  modelName: string = MODEL_CANDIDATES[0],
+  allowFileGeneration: boolean = false
+) {
+  const cacheKey = `${modelName}:${allowFileGeneration ? "files" : "chat"}`;
+  const cached = agentCache.get(cacheKey);
   if (cached) return cached;
   const created = createReactAgent({
     llm: createModel(modelName),
-    tools: corexTools,
+    tools: allowFileGeneration ? fileEnabledTools : chatOnlyTools,
     prompt: SYSTEM_PROMPT,
     checkpointer: memory,
   });
-  agentCache.set(modelName, created);
+  agentCache.set(cacheKey, created);
   return created;
 }
 

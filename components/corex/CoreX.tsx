@@ -6,6 +6,8 @@ import { createPortal } from "react-dom";
 import { supabaseClient } from "@/lib/supabase-client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import FilePreviewModal from "./FilePreviewModal";
+import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
 
 type InvoiceItem = {
   id: string;
@@ -64,17 +66,6 @@ type AttachmentData = {
   previewUrl?: string;
 };
 
-type DeliverableItem = {
-  type: "generated_deliverable";
-  format: "image" | "docs" | "ppt" | "pdf";
-  title: string;
-  filename: string;
-  svgMarkup?: string;
-  imageUrl?: string;
-  htmlBody?: string;
-  slides?: Array<{ title: string; bullets: string[] }>;
-};
-
 type Message = {
   role: "user" | "assistant";
   text: string;
@@ -101,112 +92,32 @@ type Message = {
   }>;
 };
 
-function DeliverableCard({ item, isLight = false }: { item: DeliverableItem; isLight?: boolean }) {
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-
-  useEffect(() => {
-    if (!lightboxOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxOpen]);
+function DeliverableCard({
+  item,
+  isLight = false,
+  onOpenPreview,
+}: {
+  item: DeliverableItem;
+  isLight?: boolean;
+  onOpenPreview: (item: DeliverableItem) => void;
+}) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadFeedback, setDownloadFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const handleDownload = async () => {
-    if (item.format === "image" && (item.svgMarkup || item.imageUrl)) {
-      const triggerDownload = (href: string, name: string) => {
-        const a = document.createElement("a");
-        a.href = href;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      };
-
-      try {
-        let srcUrl = item.imageUrl || "";
-        let revokeUrl = "";
-        if (item.svgMarkup) {
-          const svgBlob = new Blob([item.svgMarkup], { type: "image/svg+xml;charset=utf-8" });
-          srcUrl = URL.createObjectURL(svgBlob);
-          revokeUrl = srcUrl;
-        }
-        const img = new window.Image();
-        img.onload = () => {
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = img.naturalWidth || 800;
-            canvas.height = img.naturalHeight || 540;
-            const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-              const pngUrl = canvas.toDataURL("image/png");
-              triggerDownload(pngUrl, item.filename || "corex-image.png");
-            } else {
-              triggerDownload(srcUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
-            }
-          } catch {
-            triggerDownload(srcUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
-          } finally {
-            if (revokeUrl) setTimeout(() => URL.revokeObjectURL(revokeUrl), 1500);
-          }
-        };
-        img.onerror = () => {
-          if (revokeUrl) URL.revokeObjectURL(revokeUrl);
-          if (item.imageUrl) triggerDownload(item.imageUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
-        };
-        img.src = srcUrl;
-      } catch {
-        if (item.imageUrl) triggerDownload(item.imageUrl, (item.filename || "corex-image").replace(/\.png$/i, ".svg"));
-      }
-      return;
-    }
-
-    if (item.format === "docs") {
-      const wordHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${item.title}</title></head><body style="font-family:Calibri,Arial,sans-serif;padding:24px;">${item.htmlBody || ""}</body></html>`;
-      const blob = new Blob(["\ufeff", wordHtml], { type: "application/msword" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = item.filename || "corex-document.doc";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return;
-    }
-
-    if (item.format === "ppt") {
-      const slidesHtml = (item.slides || [])
-        .map(
-          (s, idx) => `
-          <div style="page-break-after:always;padding:48px;background:#0f172a;color:#f8fafc;min-height:520px;border-radius:12px;margin-bottom:24px;font-family:Arial,sans-serif;">
-            <div style="font-size:12px;color:#38bdf8;font-weight:bold;margin-bottom:10px;">SLIDE ${idx + 1}</div>
-            <h1 style="font-size:28px;color:#ffffff;margin:0 0 20px 0;">${s.title}</h1>
-            <ul style="font-size:18px;line-height:1.8;color:#cbd5e1;">
-              ${(s.bullets || []).map((b) => `<li>${b}</li>`).join("")}
-            </ul>
-          </div>`
-        )
-        .join("");
-      const pptHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:p='urn:schemas-microsoft-com:office:powerpoint' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${item.title}</title></head><body>${slidesHtml}</body></html>`;
-      const blob = new Blob(["\ufeff", pptHtml], { type: "application/vnd.ms-powerpoint" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = item.filename || "corex-presentation.ppt";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return;
-    }
-
-    // PDF
-    const printHtml = `<!doctype html><html><head><meta charset="utf-8"><title>${item.title}</title><style>body{font-family:system-ui,sans-serif;padding:36px;color:#0f172a;max-width:820px;margin:0 auto;} .btn{background:#6d28d9;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-weight:600;cursor:pointer;float:right;} @media print{.btn{display:none;}}</style></head><body><button class="btn" onclick="window.print()">Download / Save as PDF</button>${item.htmlBody || ""}</body></html>`;
-    const w = window.open("", "_blank");
-    if (w) {
-      w.document.open();
-      w.document.write(printHtml);
-      w.document.close();
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadFeedback(null);
+    const res = await downloadDeliverableFile(item);
+    setDownloading(false);
+    setDownloadFeedback({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      setTimeout(() => {
+        setDownloadFeedback((curr) => (curr?.ok ? null : curr));
+      }, 3500);
     }
   };
 
@@ -215,22 +126,31 @@ function DeliverableCard({ item, isLight = false }: { item: DeliverableItem; isL
       ? "Download Image"
       : item.format === "docs"
       ? "Download Docs"
+      : item.format === "excel"
+      ? "Download Excel"
       : item.format === "ppt"
       ? "Download PPT"
       : "Download PDF";
+
+  const formatLabel =
+    item.format === "excel"
+      ? "XLSX"
+      : item.format === "docs"
+      ? "DOC"
+      : item.format.toUpperCase();
 
   return (
     <div className="space-y-2.5 w-full min-w-[240px]">
       {item.format === "image" && (item.svgMarkup || item.imageUrl) && (
         <div
-          onClick={() => setLightboxOpen(true)}
-          title="Click to view full image"
+          onClick={() => onOpenPreview(item)}
+          title="Tap to open full-screen preview"
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setLightboxOpen(true);
+              onOpenPreview(item);
             }
           }}
           className="group/img relative rounded-2xl overflow-hidden border border-white/15 bg-[#060a14] cursor-zoom-in"
@@ -249,132 +169,67 @@ function DeliverableCard({ item, isLight = false }: { item: DeliverableItem; isL
           )}
           <div className="pointer-events-none opacity-0 group-hover/img:opacity-100 transition-opacity absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-black/70 text-white text-[10px] font-medium backdrop-blur-sm flex items-center gap-1">
             <Maximize2 className="h-3 w-3" />
-            Click to expand
+            Full Preview
           </div>
         </div>
       )}
 
-      {lightboxOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            onClick={() => setLightboxOpen(false)}
-            className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative max-w-[94vw] max-h-[90vh] flex flex-col items-center gap-3"
-            >
-              <div className="w-full flex items-center justify-between gap-3 px-1">
-                <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[60vw]">
-                  {item.title}
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-md cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Download Image
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLightboxOpen(false)}
-                    title="Close preview"
-                    aria-label="Close preview"
-                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-              <div className="rounded-2xl overflow-auto border border-white/20 bg-[#060a14] shadow-2xl max-w-[92vw] max-h-[82vh] flex items-center justify-center p-2">
-                {item.svgMarkup ? (
-                  <div
-                    className="max-w-[88vw] max-h-[78vh] [&>svg]:max-w-full [&>svg]:max-h-[78vh] [&>svg]:w-auto [&>svg]:h-auto [&>svg]:block"
-                    dangerouslySetInnerHTML={{ __html: item.svgMarkup }}
-                  />
-                ) : (
-                  <img
-                    src={item.imageUrl}
-                    alt={item.title}
-                    className="max-w-[88vw] max-h-[78vh] w-auto h-auto object-contain"
-                  />
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {item.format === "ppt" && Array.isArray(item.slides) && item.slides.length > 0 && (
-        <div className="bg-white/[0.04] border border-white/10 rounded-xl p-3 space-y-1.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-            {item.slides.length} Slides Ready
+      <div
+        className={`border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+          isLight ? "bg-slate-50 border-indigo-500/25" : "bg-white/[0.04] border-white/10"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className={`text-xs font-semibold truncate ${isLight ? "text-black" : "text-white"}`}>
+            {item.title}
           </div>
-          {item.slides.slice(0, 3).map((s, idx) => (
-            <div key={idx} className="text-xs text-slate-200 truncate">
-              {idx + 1}. {s.title}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className={`border rounded-xl p-3 flex items-center justify-between gap-3 ${
-        isLight ? "bg-slate-50 border-indigo-500/25" : "bg-white/[0.04] border-white/10"
-      }`}>
-        <div className="min-w-0">
-          <div className={`text-xs font-semibold truncate ${isLight ? "text-black" : "text-white"}`}>{item.title}</div>
           <div className={`text-[10px] uppercase tracking-wider ${isLight ? "text-slate-700" : "text-slate-400"}`}>
-            {item.format.toUpperCase()}
+            {formatLabel}
+            {item.format === "ppt" && Array.isArray(item.slides)
+              ? ` · ${item.slides.length} slides`
+              : item.format === "excel" && Array.isArray(item.sheets)
+              ? ` · ${item.sheets.length} sheet${item.sheets.length > 1 ? "s" : ""}`
+              : ""}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {(item.format === "docs" || item.format === "ppt") && (
-            <button
-              type="button"
-              onClick={() => setPreviewOpen((p) => !p)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                isLight
-                  ? "bg-white hover:bg-slate-100 text-black border border-violet-500/30"
-                  : "bg-white/[0.07] hover:bg-white/15 text-slate-200"
-              }`}
-            >
-              {previewOpen ? "Hide" : "Preview"}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onOpenPreview(item)}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center gap-1 ${
+              isLight
+                ? "bg-white hover:bg-slate-100 text-black border border-violet-500/30"
+                : "bg-white/[0.07] hover:bg-white/15 text-slate-200 border border-white/10"
+            }`}
+          >
+            <Maximize2 className="h-3 w-3" />
+            Preview
+          </button>
           <button
             type="button"
             onClick={handleDownload}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white shadow-md cursor-pointer"
+            disabled={downloading}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 disabled:opacity-60 text-white shadow-md cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
-            {buttonLabel}
+            {downloading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {downloading ? "Saving..." : buttonLabel}
           </button>
         </div>
       </div>
 
-      {previewOpen && item.format === "docs" && item.htmlBody && (
+      {downloadFeedback && (
         <div
-          className="rounded-xl bg-white text-slate-900 p-4 max-h-64 overflow-y-auto text-xs border border-white/15"
-          dangerouslySetInnerHTML={{ __html: item.htmlBody }}
-        />
-      )}
-
-      {previewOpen && item.format === "ppt" && item.slides && (
-        <div className="space-y-2 max-h-64 overflow-y-auto">
-          {item.slides.map((s, idx) => (
-            <div key={idx} className="rounded-xl bg-[#080d1b] border border-violet-500/30 p-3">
-              <div className="text-[10px] font-bold text-cyan-300 mb-1">SLIDE {idx + 1}</div>
-              <div className="text-xs font-bold text-white mb-1">{s.title}</div>
-              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-300">
-                {(s.bullets || []).map((b, bi) => (
-                  <li key={bi}>{b}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+            downloadFeedback.ok
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              : "bg-red-500/10 border-red-500/30 text-red-300"
+          }`}
+        >
+          {downloadFeedback.text}
         </div>
       )}
     </div>
@@ -707,7 +562,75 @@ const abortActiveRequest = () => {
 };
 const [selectedFiles, setSelectedFiles] = useState<AttachmentData[]>([]);
 const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
+const [activePreviewItem, setActivePreviewItem] = useState<DeliverableItem | null>(null);
+const activePreviewRef = useRef<DeliverableItem | null>(null);
+const lightboxImageRef = useRef<{ url: string; name: string } | null>(null);
+const activeAdminModalRef = useRef<"profile" | "settings" | "help" | "switch_account" | null>(null);
+const chatsRef = useRef<ChatSession[]>([]);
 const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+useEffect(() => {
+  chatsRef.current = chats;
+}, [chats]);
+
+useEffect(() => {
+  activePreviewRef.current = activePreviewItem;
+}, [activePreviewItem]);
+
+useEffect(() => {
+  lightboxImageRef.current = lightboxImage;
+}, [lightboxImage]);
+
+useEffect(() => {
+  activeAdminModalRef.current = activeAdminModal;
+}, [activeAdminModal]);
+
+const openFilePreview = (item: DeliverableItem) => {
+  setActivePreviewItem(item);
+  if (typeof window !== "undefined" && window.history.state?.corexOverlay !== "preview") {
+    window.history.pushState(
+      { ...(window.history.state || {}), corexChatId: activeChatIdRef.current, corexOverlay: "preview" },
+      ""
+    );
+  }
+};
+
+const closeFilePreview = () => {
+  if (typeof window !== "undefined" && window.history.state?.corexOverlay === "preview") {
+    window.history.back();
+  } else {
+    setActivePreviewItem(null);
+  }
+};
+
+useEffect(() => {
+  const onPopState = (e: PopStateEvent) => {
+    if (activePreviewRef.current) {
+      setActivePreviewItem(null);
+      return;
+    }
+    if (lightboxImageRef.current) {
+      setLightboxImage(null);
+      return;
+    }
+    if (activeAdminModalRef.current) {
+      setActiveAdminModal(null);
+      return;
+    }
+    const targetChatId = e.state?.corexChatId;
+    if (targetChatId && targetChatId !== activeChatIdRef.current) {
+      const target = chatsRef.current.find((c) => c.id === targetChatId);
+      abortActiveRequest();
+      setActiveChatId(targetChatId);
+      setMessages(target ? target.messages || [] : []);
+      setExpandedThinking({});
+      setEditingUserIdx(null);
+      setEditingUserText("");
+    }
+  };
+  window.addEventListener("popstate", onPopState);
+  return () => window.removeEventListener("popstate", onPopState);
+}, []);
 const cameraInputRef = useRef<HTMLInputElement | null>(null);
 const photosInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -879,12 +802,19 @@ function sanitizeChatsForStorage(list: ChatSession[]): ChatSession[] {
 
 const resetChat = () => {
   abortActiveRequest();
+  const prevId = activeChatIdRef.current;
   const newId = makeChatId();
   setActiveChatId(newId);
   setMessages([]);
   setExpandedThinking({});
   setEditingUserIdx(null);
   setEditingUserText("");
+  if (typeof window !== "undefined" && prevId && messages.length > 0) {
+    if (window.history.state?.corexChatId !== prevId) {
+      window.history.replaceState({ ...(window.history.state || {}), corexChatId: prevId }, "");
+    }
+    window.history.pushState({ corexChatId: newId }, "");
+  }
   if (typeof window !== "undefined" && window.innerWidth < 768) {
     setSidebarOpen(false);
   }
@@ -895,12 +825,21 @@ const resetChat = () => {
 const selectChat = (id: string) => {
   const found = chats.find((c) => c.id === id);
   if (!found) return;
+  const prevId = activeChatIdRef.current;
   abortActiveRequest();
   setActiveChatId(found.id);
   setMessages(found.messages || []);
   setExpandedThinking({});
   setEditingUserIdx(null);
   setEditingUserText("");
+  if (typeof window !== "undefined" && found.id !== prevId) {
+    if (prevId && window.history.state?.corexChatId !== prevId) {
+      window.history.replaceState({ ...(window.history.state || {}), corexChatId: prevId }, "");
+    }
+    if (window.history.state?.corexChatId !== found.id) {
+      window.history.pushState({ corexChatId: found.id }, "");
+    }
+  }
   if (typeof window !== "undefined" && window.innerWidth < 768) {
     setSidebarOpen(false);
   }
@@ -1842,18 +1781,20 @@ try {
   }
 
   if (parsed.type === "generated_deliverable" && parsed.format) {
+    const deliverableItem = parsed as DeliverableItem;
     setMessages((prev) => [
       ...prev,
       {
         role: "assistant",
         text: "",
-        deliverable: parsed as DeliverableItem,
+        deliverable: deliverableItem,
         thinkingSteps: stepsSnapshot,
         thinkingTotalMs: totalMs,
       },
     ]);
 
     setLoading(false);
+    openFilePreview(deliverableItem);
     return;
   }
 } catch (err) {
@@ -2817,13 +2758,10 @@ const handleScroll = () => {
                   key={greetingInfo.heading}
                   className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
                     isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-                  } bg-clip-text text-transparent mb-2.5 px-2 transition-opacity duration-500`}
+                  } bg-clip-text text-transparent mb-1 px-2 transition-opacity duration-500`}
                 >
                   {greetingInfo.heading}
                 </h2>
-                <p className={`${isFullScreen ? "text-xs sm:text-base max-w-xl" : "text-xs max-w-xs"} ${isLight ? "text-slate-800 font-medium" : "text-slate-400"} mb-2 sm:mb-4 mx-auto px-2`}>
-                  Ask anything — study, coding, business, research, or generate PDFs, PPTs, Docs, and images.
-                </p>
               </>
             )}
           </div>
@@ -2834,16 +2772,9 @@ const handleScroll = () => {
             className={
               msg.role === "user"
                 ? "flex flex-col items-end cx-fade-up group"
-                : "flex items-start gap-2.5 cx-fade-up group"
+                : "flex items-start cx-fade-up group"
             }
           >
-            {msg.role === "assistant" && (
-              <img
-                src="/corex-logo.jpg"
-                alt="CoreX"
-                className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 mt-1 shrink-0"
-              />
-            )}
             {msg.role === "user" && editingUserIdx === index ? (
               <div
                 className={`w-full max-w-[85%] rounded-2xl border p-3 shadow-md ${
@@ -3012,7 +2943,7 @@ const handleScroll = () => {
   {msg.invoiceList ? (
     <InvoiceDownloadCard invoices={msg.invoiceList} isLight={isLight} />
   ) : msg.deliverable ? (
-    <DeliverableCard item={msg.deliverable} isLight={isLight} />
+    <DeliverableCard item={msg.deliverable} isLight={isLight} onOpenPreview={openFilePreview} />
   ) : msg.emailPreview ? (
   <EmailPreviewCard
   isLight={isLight}
@@ -3261,12 +3192,7 @@ const handleScroll = () => {
 
         <div ref={messagesEndRef} />
         {loading && (
-  <div className="flex items-start gap-2.5 cx-fade-up">
-    <img
-      src="/corex-logo.jpg"
-      alt="CoreX"
-      className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 shrink-0 animate-pulse"
-    />
+  <div className="flex items-start cx-fade-up">
     <div className={`backdrop-blur-xl border rounded-2xl rounded-tl-sm px-4 py-3 min-w-[260px] max-w-[88%] ${
       isLight
         ? "bg-white border-indigo-500/30 shadow-md"
@@ -3618,6 +3544,10 @@ const handleScroll = () => {
         </div>
       </div>
       </div>
+
+      {activePreviewItem && (
+        <FilePreviewModal item={activePreviewItem} onClose={closeFilePreview} />
+      )}
 
       {lightboxImage &&
         typeof document !== "undefined" &&

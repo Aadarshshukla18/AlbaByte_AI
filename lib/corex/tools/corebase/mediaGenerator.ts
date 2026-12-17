@@ -83,18 +83,18 @@ function buildInvoiceSvg(params: {
 export const generateDeliverableTool = tool(
   async ({ format, title, prompt, client_name, amount, gst_rate, description, colors }) => {
     const safeTitle = (title || "CoreX Deliverable").trim();
-    const slug = safeTitle
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "corex-file";
+    const slug =
+      safeTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "corex-file";
     const colorList = Array.isArray(colors) ? colors.filter(Boolean) : [];
     const colorInstruction =
       colorList.length > 0
         ? `Use this exact color palette / combination: ${colorList.join(", ")}.`
-        : "Use the CoreBase brand palette (Dark Navy #080D18, Electric Cyan #00D9FF, Royal Violet #8B5CF6, clean white cards).";
+        : "Use the CoreX brand palette (Dark Navy #080D18, Electric Cyan #00D9FF, Royal Violet #8B5CF6, clean white cards).";
 
     if (format === "image") {
-      // If it's an invoice image with an amount, render a crisp precision invoice graphic
       if (amount && Number(amount) > 0) {
         const svgMarkup = buildInvoiceSvg({
           title: safeTitle,
@@ -117,7 +117,6 @@ export const generateDeliverableTool = tool(
         });
       }
 
-      // Generate rich custom visual SVG via Gemini
       let svgMarkup = "";
       for (const model of MODEL_CANDIDATES) {
         try {
@@ -125,7 +124,10 @@ export const generateDeliverableTool = tool(
             model,
             contents: `Create a clean, modern, high-contrast, visually polished SVG graphic (width="800" height="500" viewBox="0 0 800 500") for: "${prompt || safeTitle}". ${colorInstruction} Use crisp vector shapes, gradients, and clear typography (Arial/sans-serif). Return ONLY valid <svg ...>...</svg> markup with no markdown fences.`,
           });
-          const raw = (res.text || "").trim().replace(/^```(?:svg|xml)?\s*/i, "").replace(/\s*```$/i, "");
+          const raw = (res.text || "")
+            .trim()
+            .replace(/^```(?:svg|xml)?\s*/i, "")
+            .replace(/\s*```$/i, "");
           if (raw.includes("<svg") && raw.includes("</svg>")) {
             svgMarkup = raw.slice(raw.indexOf("<svg"), raw.lastIndexOf("</svg>") + 6);
             break;
@@ -154,9 +156,12 @@ export const generateDeliverableTool = tool(
         try {
           const res = await getGenAI().models.generateContent({
             model,
-            contents: `Create a crisp 5-slide presentation in JSON for: "${prompt || safeTitle}". Return ONLY a JSON array of objects: [{"title": "...", "bullets": ["...", "..."]}]. No markdown fences.`,
+            contents: `Create a crisp 6-slide presentation in JSON for: "${prompt || safeTitle}". Return ONLY a JSON array of objects: [{"title": "...", "bullets": ["...", "..."]}]. No markdown fences.`,
           });
-          const raw = (res.text || "").trim().replace(/^```json\s*/i, "").replace(/\s*```$/i, "");
+          const raw = (res.text || "")
+            .trim()
+            .replace(/^```json\s*/i, "")
+            .replace(/\s*```$/i, "");
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
             slides = parsed;
@@ -166,7 +171,10 @@ export const generateDeliverableTool = tool(
       }
       if (slides.length === 0) {
         slides = [
-          { title: safeTitle, bullets: ["Executive Overview", "Key Objectives & Scope", "Next Steps"] },
+          {
+            title: safeTitle,
+            bullets: ["Executive Overview", "Key Objectives & Scope", "Next Steps"],
+          },
         ];
       }
       return JSON.stringify({
@@ -175,6 +183,59 @@ export const generateDeliverableTool = tool(
         title: safeTitle,
         filename: `${slug}.ppt`,
         slides,
+      });
+    }
+
+    if (format === "excel") {
+      let sheets: Array<{
+        name: string;
+        headers: string[];
+        rows: Array<Array<string | number>>;
+      }> = [];
+
+      for (const model of MODEL_CANDIDATES) {
+        try {
+          const res = await getGenAI().models.generateContent({
+            model,
+            contents: `Create a clean, realistic Excel spreadsheet dataset in JSON for: "${prompt || safeTitle}".
+Return ONLY a JSON object with this exact shape (no markdown fences):
+{"sheets":[{"name":"Sheet1","headers":["Col1","Col2"],"rows":[["val1",123]]}]}
+Include 1-2 meaningful sheets with realistic rows (8-15 rows) and totals/summaries where appropriate.`,
+          });
+          const raw = (res.text || "")
+            .trim()
+            .replace(/^```json\s*/i, "")
+            .replace(/\s*```$/i, "");
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.sheets) && parsed.sheets.length > 0) {
+            sheets = parsed.sheets.map((s: any, idx: number) => ({
+              name: String(s?.name || `Sheet${idx + 1}`).slice(0, 31),
+              headers: Array.isArray(s?.headers) ? s.headers.map(String) : ["Item", "Value"],
+              rows: Array.isArray(s?.rows) ? s.rows : [],
+            }));
+            break;
+          }
+        } catch {}
+      }
+
+      if (sheets.length === 0) {
+        sheets = [
+          {
+            name: "Summary",
+            headers: ["Item", "Category", "Value", "Notes"],
+            rows: [
+              [safeTitle, "General", 0, "Generated by CoreX AI"],
+            ],
+          },
+        ];
+      }
+
+      return JSON.stringify({
+        type: "generated_deliverable",
+        format: "excel",
+        title: safeTitle,
+        filename: `${slug}.xlsx`,
+        sheets,
       });
     }
 
@@ -190,7 +251,10 @@ export const generateDeliverableTool = tool(
               : ""
           } Return ONLY inner HTML content (no <html> or <body> wrapper, no markdown fences).`,
         });
-        const raw = (res.text || "").trim().replace(/^```html\s*/i, "").replace(/\s*```$/i, "");
+        const raw = (res.text || "")
+          .trim()
+          .replace(/^```html\s*/i, "")
+          .replace(/\s*```$/i, "");
         if (raw) {
           htmlBody = raw;
           break;
@@ -213,9 +277,9 @@ export const generateDeliverableTool = tool(
   {
     name: "generate_deliverable",
     description:
-      "Generate a downloadable format-specific deliverable requested by the user: 'image' (generates a visual image shown inline + Download Image), 'docs' (Word .doc document + Download Docs), 'ppt' (PowerPoint .ppt slides + Download PPT), or 'pdf' (non-invoice general PDF document + Download PDF). NEVER generate a PDF when the user asked for an image, docs, or ppt.",
+      "ONLY call this tool when the user EXPLICITLY asks to create, generate, make, export, or download a file ('image', 'docs' Word doc, 'excel' .xlsx spreadsheet, 'ppt' PowerPoint slides, or 'pdf' document). NEVER call this for normal chat questions, study plans, advice, or explanations unless a downloadable file is explicitly requested.",
     schema: z.object({
-      format: z.enum(["image", "docs", "ppt", "pdf"]),
+      format: z.enum(["image", "docs", "excel", "ppt", "pdf"]),
       title: z.string(),
       prompt: z.string().describe("Detailed instructions for the content/visual to generate"),
       client_name: z.string().optional(),
@@ -225,7 +289,9 @@ export const generateDeliverableTool = tool(
       colors: z
         .array(z.string())
         .optional()
-        .describe("Optional array of hex colors or color names requested by the user (e.g. ['#0F172A', '#F59E0B'] for dark navy and gold)"),
+        .describe(
+          "Optional array of hex colors or color names requested by the user (e.g. ['#0F172A', '#F59E0B'])"
+        ),
     }),
   }
 );

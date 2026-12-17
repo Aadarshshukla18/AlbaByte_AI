@@ -9,6 +9,7 @@ import {
   recordModelFailure,
 } from "@/lib/corex/agent";
 import { createCorexAgent } from "@/lib/corex/graph";
+import { detectExplicitFileIntent } from "@/lib/corex/fileIntent";
 
 let _genaiClient: GoogleGenAI | null = null;
 function getGenAIClient(): GoogleGenAI {
@@ -145,7 +146,8 @@ export async function POST(req: Request) {
 
           try {
             if (req.signal?.aborted) break;
-            const candidateAgent = createCorexAgent(modelName);
+            const fileIntent = detectExplicitFileIntent(message || "", allAttachments.length > 0);
+            const candidateAgent = createCorexAgent(modelName, fileIntent.allowed);
             const runConfig = {
               version: "v2" as const,
               signal: modelController.signal,
