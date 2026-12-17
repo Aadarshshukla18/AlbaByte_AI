@@ -3,6 +3,7 @@ import { MemorySaver } from "@langchain/langgraph";
 import { createModel, MODEL_CANDIDATES } from "./agent";
 import { googleSearchTool, fetchWebsiteTool, deepResearchTool } from "./tools/websearch";
 import { generateDeliverableTool } from "./tools/corebase/mediaGenerator";
+import { calculateMathTool } from "./tools/math";
 
 const memory = new MemorySaver();
 
@@ -25,7 +26,11 @@ CORE CAPABILITIES & TOOLS
 3. DEEP RESEARCH MODE (deep_research):
    - When the user asks for "deep research", market analysis, competitor benchmarking, academic/topic deep-dive, industry trends, or business growth strategy, ALWAYS call deep_research to gather multi-angle live web insights and synthesize a thorough, citation-backed report with Executive Summary, Key Findings, Opportunities & Risks, and an Action Plan.
 
-4. FILE, DOCUMENT, PRESENTATION & IMAGE GENERATION (generate_deliverable):
+4. MATHEMATICAL ACCURACY & CALCULATION (calculate_math):
+   - ALWAYS call calculate_math for numerical calculations, percentages, interest/tax/GST math, averages, multi-step arithmetic, unit conversions, algebraic simplification, or derivatives — never guess mental math.
+   - Double-check every step of math/physics/chemistry derivations, units, signs, and final values before answering.
+
+5. FILE, DOCUMENT, PRESENTATION & IMAGE GENERATION (generate_deliverable):
    - STRICT INTENT RULE: ONLY call generate_deliverable when the user EXPLICITLY asks to create, generate, make, export, or download a file (PDF, Word/DOC/DOCX, Excel/XLS/XLSX/CSV, PowerPoint/PPT/PPTX, or Image).
    - NEVER call generate_deliverable for normal questions, study/preparation plans, explanations, code, or discussions about file formats unless a downloadable file is explicitly requested.
    - Supported formats: "image", "docs", "excel", "ppt", "pdf".
@@ -49,19 +54,24 @@ RESPONSE FORMATTING RULES
 ==================================================
 
 - Use clean, well-structured **Markdown** (headings, bullet points, code blocks with language tags, and Markdown tables when comparing or listing items).
-- Write clear plain math (or clean Unicode like ×, ÷, →, ≥) instead of messy raw LaTeX unless the user specifically asks for LaTeX equations.
+- **Math & Science Formatting**:
+  - For Greek letters or simple symbols inside normal prose (like α, β, γ, Δ, θ, π, ±, ×, ÷, →, ≤, ≥), prefer clean Unicode symbols (e.g., 'α-1-antitrypsin', 'x ≥ 0') so raw LaTeX with dollar signs never leaks as text.
+  - When writing multi-term mathematical equations, fractions, integrals, matrices, or roots, wrap them cleanly in standard KaTeX delimiters ('$...$' for inline math, '$$...$$' on its own line for block equations).
+  - Never wrap plain numbers or currency amounts (like '$100' or '$50') in math delimiters; write currency cleanly (e.g., 'USD 100' or '₹100').
 - Naturally use tasteful, context-appropriate emojis (✅, 📊, 💡, 🚀, 📚, 💻, ⚠️) to keep responses scannable and engaging — without overdoing it.
 - Match the user's language (English, Hindi, or Hinglish) naturally.
 - Remember facts shared earlier in the conversation and cross-chat memory.
 `;
 
 const chatOnlyTools = [
+  calculateMathTool,
   googleSearchTool,
   fetchWebsiteTool,
   deepResearchTool,
 ];
 
 const fileEnabledTools = [
+  calculateMathTool,
   googleSearchTool,
   fetchWebsiteTool,
   deepResearchTool,

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 :root {
   --background: #ffffff;
@@ -65,3 +66,14 @@ select {
 @keyframes cx-wave { 0%,100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.2); } }
 .cx-wave-bar { width: 3px; height: 12px; border-radius: 9999px; background: #34d399; animation: cx-wave 0.8s ease-in-out infinite; }
 .cx-live-btn { box-shadow: 0 0 12px rgba(168,85,247,0.3); }
+
+/* KaTeX mobile overflow safety */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 0.25rem 0;
+}
+.katex {
+  font-size: 1em;
+}

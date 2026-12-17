@@ -7,10 +7,31 @@ import { createPortal } from "react-dom";
 import { supabaseClient } from "@/lib/supabase-client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import FilePreviewModal from "./FilePreviewModal";
 import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
 
-const MARKDOWN_PLUGINS = [remarkGfm];
+const MARKDOWN_PLUGINS = [remarkGfm, [remarkMath, { singleDollarTextMath: true }] as any];
+const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }] as any];
+
+function normalizeMathMarkdown(raw: string): string {
+  if (!raw) return "";
+  // Split out fenced/inline code spans so we never alter code blocks
+  const parts = raw.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      let s = part;
+      // Convert \[ ... \] block math and \( ... \) inline math to $$ / $ for remark-math
+      s = s.replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `\n$$\n${String(inner).trim()}\n$$\n`);
+      s = s.replace(/\\\(([^\n]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`);
+      // Escape standalone currency like "$100" / "$50.00" when not closing a math span
+      s = s.replace(/(^|[\s(])\$(?=\d+(?:[.,]\d+)?(?:\s|$|[.,;:!?)]))/gm, "$1\\$");
+      return s;
+    })
+    .join("");
+}
 
 const buildMarkdownComponents = (isLight: boolean): Components => ({
   table: ({ children }) => (
@@ -120,12 +141,14 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({
   text: string;
   isLight: boolean;
 }) {
+  const normalized = normalizeMathMarkdown(text);
   return (
     <ReactMarkdown
       remarkPlugins={MARKDOWN_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
       components={isLight ? LIGHT_MD_COMPONENTS : DARK_MD_COMPONENTS}
     >
-      {text}
+      {normalized}
     </ReactMarkdown>
   );
 });

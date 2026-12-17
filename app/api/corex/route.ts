@@ -22,6 +22,7 @@ function getGenAIClient(): GoogleGenAI {
 }
 
 const TOOL_LABELS: Record<string, string> = {
+  calculate_math: "Calculating & Verifying Math",
   corebase_leads: "Accessing CoreBase Leads & Pipeline",
   corebase_tasks_followups: "Checking CoreBase Tasks & Follow-ups",
   corebase_invoices_finance: "Fetching Invoices & Finance Data",
