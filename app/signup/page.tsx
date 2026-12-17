@@ -115,11 +115,11 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="min-h-dvh cx-ambient-bg flex items-center justify-center px-4 py-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] relative overflow-x-hidden overflow-y-auto">
-      <div className="cx-aurora w-96 h-96 bg-violet-600/20 -top-24 -left-24" />
-      <div className="cx-aurora w-96 h-96 bg-cyan-500/15 bottom-0 -right-24" />
+    <div className="min-h-dvh cx-ambient-bg flex flex-col px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] relative overflow-x-hidden overflow-y-auto">
+      <div className="cx-aurora w-96 h-96 bg-violet-600/15 -top-24 -left-24" />
+      <div className="cx-aurora w-96 h-96 bg-cyan-500/10 bottom-0 -right-24" />
 
-      <div className="relative w-full max-w-md bg-[#0a1020]/90 backdrop-blur-2xl border border-indigo-500/25 rounded-3xl p-5 sm:p-8 shadow-[0_0_60px_rgba(139,92,246,0.22)] overflow-hidden">
+      <div className="relative my-auto mx-auto w-full max-w-md bg-[#0a1020]/95 border border-indigo-500/25 rounded-3xl p-5 sm:p-8 shadow-[0_0_40px_rgba(139,92,246,0.18)] overflow-hidden">
         <div className="cx-gradient-bar absolute top-0 left-0 right-0 h-[3px]" />
 
         <div className="flex items-center gap-3.5 mb-6">

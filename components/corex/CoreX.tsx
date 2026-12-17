@@ -1421,7 +1421,7 @@ const cancelEmailPreview = (
       if (document.visibilityState === "visible") {
         syncFromCloud();
       }
-    }, 5000);
+    }, 20000);
 
     return () => {
       cancelled = true;
@@ -2122,14 +2122,8 @@ const handleScroll = () => {
         isLight
           ? "bg-slate-50 text-slate-900 border-indigo-500/30 shadow-[0_12px_40px_rgba(15,23,42,0.12)]"
           : "cx-ambient-bg border-indigo-500/20 shadow-[0_0_50px_rgba(139,92,246,0.18)]"
-      } flex overflow-hidden transition-all duration-300`}
+      } flex overflow-hidden`}
     >
-      {/* Aurora background */}
-      <div className={`cx-aurora ${isFullScreen ? "w-[30rem] h-[30rem]" : "w-64 h-64"} ${isLight ? "bg-violet-300/25" : "bg-violet-600/20"} -top-24 -left-24`} />
-      <div className={`cx-aurora ${isFullScreen ? "w-[32rem] h-[32rem]" : "w-72 h-72"} ${isLight ? "bg-cyan-300/20" : "bg-cyan-500/10"} bottom-10 -right-24`} style={{ animationDelay: "-7s" }} />
-      {!isLight && (
-        <div className={`cx-aurora ${isFullScreen ? "w-[26rem] h-[26rem]" : "w-56 h-56"} bg-indigo-500/12 top-1/3 left-1/3`} style={{ animationDelay: "-3.5s" }} />
-      )}
       {/* Gradient top border */}
       <div className="cx-gradient-bar absolute top-0 left-0 right-0 h-[3px] z-20" />
 
@@ -2896,7 +2890,7 @@ const handleScroll = () => {
       ? "bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white ring-1 ring-white/15 rounded-3xl rounded-br-md px-4 py-3 max-w-[85%] min-w-0 break-words shadow-lg shadow-violet-950/25"
       : isLight
       ? "relative bg-white border border-indigo-500/25 text-black rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-sm"
-      : "relative bg-white/[0.035] backdrop-blur-xl border border-white/[0.08] rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
+      : "relative bg-[#0c1324]/95 border border-white/[0.08] rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-[0_8px_24px_rgba(0,0,0,0.22)]"
   }
 >
   {msg.role === "assistant" && !msg.emailPreview && !msg.invoiceList && msg.text && (
@@ -3254,10 +3248,10 @@ const handleScroll = () => {
         <div ref={messagesEndRef} />
         {loading && (
   <div className="flex items-start cx-fade-up">
-    <div className={`backdrop-blur-xl border rounded-2xl rounded-tl-sm px-4 py-3 min-w-[260px] max-w-[88%] ${
+    <div className={`border rounded-2xl rounded-tl-sm px-4 py-3 min-w-[260px] max-w-[88%] ${
       isLight
         ? "bg-white border-indigo-500/30 shadow-md"
-        : "bg-white/[0.035] border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
+        : "bg-[#0c1324]/95 border-white/[0.08] shadow-[0_8px_24px_rgba(0,0,0,0.22)]"
     }`}>
       <div className="flex items-center justify-between gap-4 mb-2">
         <div className="flex items-center gap-2">
@@ -3452,7 +3446,7 @@ const handleScroll = () => {
             const files = Array.from(e.dataTransfer.files || []);
             for (const f of files.slice(0, 6)) processUploadedFile(f);
           }}
-          className={`backdrop-blur-xl border focus-within:border-violet-500/50 transition-all rounded-3xl px-2 py-1.5 flex items-center gap-1.5 ${
+          className={`border focus-within:border-violet-500/50 transition-colors rounded-3xl px-2 py-1.5 flex items-center gap-1.5 ${
             isLight
               ? "bg-white border-indigo-500/30 shadow-sm focus-within:shadow-[0_0_24px_-6px_rgba(139,92,246,0.25)]"
               : "bg-[#0d1426]/90 border-white/10 focus-within:shadow-[0_0_28px_-6px_rgba(139,92,246,0.45)]"
