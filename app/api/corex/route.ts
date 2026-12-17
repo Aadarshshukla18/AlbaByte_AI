@@ -64,10 +64,12 @@ function extractText(content: any): string {
 const CASUAL_ACK_RE =
   /^(?:hi+|hii+|hello+|hey+|helo+|namaste|good\s+(?:morning|afternoon|evening|night)|thank\s*you(?:\s+(?:so|very)\s+much)?|thanks(?:\s+(?:a\s+lot|so\s+much))?|thx|ty|shukriya|dhanyawad|ok(?:ay|ie|y)?|got\s+it|great|nice|awesome|cool|perfect|super|amazing|well\s+done|good\s+job|bye|goodbye|see\s+you|theek\s+hai|thik\s+hai|sahi\s+hai|mast|badhiya)(?:\s+(?:bro|bhai|sir|ma'?am|ji|corex|ai|team|yaar|mate|friend|buddy|boss))?[!.,🙏👍👌❤️😊🚀\s]*$/i;
 
+const PURE_EMOJI_RE = /^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s!.,?]+$/u;
+
 function isPureCasualAck(text: string): boolean {
   const cleaned = String(text || "").trim();
   if (!cleaned || cleaned.length > 60) return false;
-  return CASUAL_ACK_RE.test(cleaned);
+  return CASUAL_ACK_RE.test(cleaned) || PURE_EMOJI_RE.test(cleaned);
 }
 
 export async function POST(req: Request) {

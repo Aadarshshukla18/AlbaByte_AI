@@ -321,7 +321,42 @@ export async function downloadDeliverableFile(item: DeliverableItem): Promise<Do
       };
     }
 
-    // 2. iOS Safari / Mobile browsers: prefer anchor download, fallback to Web Share / open
+    // 2. Android WebView without native bridge (older APK) -> server attachment download
+    const isAndroidWebView =
+      typeof navigator !== "undefined" &&
+      /Android/i.test(navigator.userAgent) &&
+      /; wv\)/i.test(navigator.userAgent);
+
+    if (isAndroidWebView) {
+      const base64Data = await blobToBase64(blob);
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/api/corex/download";
+      form.style.display = "none";
+
+      const fields: Record<string, string> = {
+        filename,
+        mimeType: blob.type || "application/octet-stream",
+        base64: base64Data,
+      };
+      for (const [k, v] of Object.entries(fields)) {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = k;
+        input.value = v;
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+      setTimeout(() => form.remove(), 3000);
+      return {
+        ok: true,
+        filename,
+        message: `Downloading ${filename} to Downloads`,
+      };
+    }
+
+    // 3. iOS Safari / Mobile browsers: prefer anchor download, fallback to Web Share / open
     const isIOS =
       typeof navigator !== "undefined" &&
       /iPad|iPhone|iPod/.test(navigator.userAgent) &&

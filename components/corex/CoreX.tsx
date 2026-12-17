@@ -175,15 +175,15 @@ function DeliverableCard({
       )}
 
       <div
-        className={`border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+        className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${
           isLight ? "bg-slate-50 border-indigo-500/25" : "bg-white/[0.04] border-white/10"
         }`}
       >
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 w-full sm:w-auto sm:flex-1">
           <div className={`text-xs font-semibold truncate ${isLight ? "text-black" : "text-white"}`}>
             {item.title}
           </div>
-          <div className={`text-[10px] uppercase tracking-wider ${isLight ? "text-slate-700" : "text-slate-400"}`}>
+          <div className={`text-[10px] uppercase tracking-wider whitespace-nowrap ${isLight ? "text-slate-700" : "text-slate-400"}`}>
             {formatLabel}
             {item.format === "ppt" && Array.isArray(item.slides)
               ? ` · ${item.slides.length} slides`
@@ -192,7 +192,7 @@ function DeliverableCard({
               : ""}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center justify-end gap-1.5 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={() => onOpenPreview(item)}
@@ -1835,7 +1835,8 @@ setLoading(false);
   };
 
   const handleSend = async () => {
-    await sendMessage(input);
+    const latestText = inputRef.current?.value ?? input;
+    await sendMessage(latestText);
   };
 
   useEffect(() => {
@@ -3492,6 +3493,12 @@ const handleScroll = () => {
             value={input}
             onChange={(e) =>
               setInput(e.target.value)
+            }
+            onInput={(e) =>
+              setInput((e.target as HTMLTextAreaElement).value)
+            }
+            onCompositionEnd={(e) =>
+              setInput((e.target as HTMLTextAreaElement).value)
             }
             onPaste={(e) => {
               const items = e.clipboardData?.items;
