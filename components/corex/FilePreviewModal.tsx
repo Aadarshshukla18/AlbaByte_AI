@@ -24,7 +24,14 @@ function splitHtmlIntoPages(html: string): string[] {
   if (!html) return ["<p>Empty document</p>"];
   if (typeof DOMParser === "undefined") return [html];
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const children = Array.from(doc.body.children);
+  let children = Array.from(doc.body.children);
+  while (
+    children.length === 1 &&
+    ["div", "section", "article", "main"].includes(children[0].tagName.toLowerCase()) &&
+    children[0].children.length > 1
+  ) {
+    children = Array.from(children[0].children);
+  }
   if (children.length === 0) return [html];
 
   const pages: string[] = [];
@@ -34,7 +41,7 @@ function splitHtmlIntoPages(html: string): string[] {
   for (const el of children) {
     const outer = el.outerHTML;
     const len = (el.textContent || "").length + 60;
-    if (currentChunk.length > 0 && charBudget + len > 1900) {
+    if (currentChunk.length > 0 && charBudget + len > 1700) {
       pages.push(currentChunk.join(""));
       currentChunk = [outer];
       charBudget = len;
@@ -275,7 +282,7 @@ export default function FilePreviewModal({
                 </button>
               </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5 bg-[#080d1b]">
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 sm:px-6 py-4 sm:py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 bg-[#080d1b]">
               {pdfPages.map((pageHtml, idx) => (
                 <div
                   key={idx}
@@ -283,29 +290,28 @@ export default function FilePreviewModal({
                     pdfPageRefs.current[idx] = el;
                   }}
                   onMouseEnter={() => setPdfPage(idx + 1)}
-                  style={{
-                    transform: `scale(${pdfZoom})`,
-                    transformOrigin: "top center",
-                  }}
-                  className="mx-auto w-full max-w-[794px] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden transition-transform"
+                  className="mx-auto w-full max-w-[794px] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden"
                 >
                   <div className="h-1.5 bg-gradient-to-r from-violet-600 to-cyan-500" />
-                  <div className="p-6 sm:p-10">
+                  <div
+                    style={{ fontSize: `${Math.round(14 * pdfZoom)}px` }}
+                    className="p-4 sm:p-10 break-words leading-relaxed"
+                  >
                     {idx === 0 && (
-                      <div className="mb-5 pb-3 border-b border-slate-200">
-                        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+                      <div className="mb-4 sm:mb-5 pb-2.5 sm:pb-3 border-b border-slate-200">
+                        <h1 className="text-lg sm:text-2xl font-bold text-slate-900 leading-snug">
                           {item.title}
                         </h1>
                       </div>
                     )}
                     <div
-                      className="prose prose-sm sm:prose-base max-w-none text-slate-800 [&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-3 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_p]:mb-2.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:px-3 [&_th]:py-2 [&_td]:border [&_td]:border-slate-200 [&_td]:px-3 [&_td]:py-2"
+                      className="max-w-none text-slate-800 [&_h1]:text-lg sm:[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-2.5 [&_h2]:text-base sm:[&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_h3]:text-sm sm:[&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1.5 [&_p]:mb-2.5 [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-3 [&_li]:mb-1 [&_table]:block [&_table]:w-full [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-xs [&_pre]:overflow-x-auto [&_pre]:p-3 [&_pre]:rounded-lg [&_pre]:bg-slate-100 [&_pre]:text-xs"
                       dangerouslySetInnerHTML={{ __html: pageHtml }}
                     />
                   </div>
-                  <div className="px-6 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex justify-between">
-                    <span>{item.title}</span>
-                    <span>Page {idx + 1} of {pdfPages.length}</span>
+                  <div className="px-4 sm:px-6 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between gap-2">
+                    <span className="truncate">{item.title}</span>
+                    <span className="shrink-0">Page {idx + 1} of {pdfPages.length}</span>
                   </div>
                 </div>
               ))}

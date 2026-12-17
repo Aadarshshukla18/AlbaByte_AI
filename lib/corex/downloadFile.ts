@@ -91,6 +91,23 @@ function htmlToStructuredBlocks(
   return blocks;
 }
 
+function toPdfSafeText(input: string): string {
+  return String(input || "")
+    .replace(/₹/g, "Rs. ")
+    .replace(/[•●◦▪]/g, "-")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[—–]/g, "-")
+    .replace(/→/g, "->")
+    .replace(/≥/g, ">=")
+    .replace(/≤/g, "<=")
+    .replace(/×/g, "x")
+    .replace(/÷/g, "/")
+    .replace(/[^\x20-\x7E\n\r\t]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function buildPdfBlob(item: DeliverableItem): Blob {
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -100,9 +117,11 @@ function buildPdfBlob(item: DeliverableItem): Blob {
   let y = 54;
 
   const checkPageBreak = (neededHeight: number) => {
-    if (y + neededHeight > pageHeight - 48) {
+    if (y + neededHeight > pageHeight - 54) {
       doc.addPage();
-      y = 54;
+      doc.setFillColor(109, 40, 217);
+      doc.rect(0, 0, pageWidth, 6, "F");
+      y = 50;
     }
   };
 
@@ -113,7 +132,7 @@ function buildPdfBlob(item: DeliverableItem): Blob {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
   doc.setTextColor(15, 23, 42);
-  const titleLines = doc.splitTextToSize(item.title || "CoreX AI Document", maxWidth);
+  const titleLines = doc.splitTextToSize(toPdfSafeText(item.title || "CoreX AI Document"), maxWidth);
   doc.text(titleLines, margin, y);
   y += titleLines.length * 22 + 6;
 
@@ -123,12 +142,15 @@ function buildPdfBlob(item: DeliverableItem): Blob {
 
   const blocks = htmlToStructuredBlocks(item.htmlBody || "");
   for (const block of blocks) {
+    const safeText = toPdfSafeText(block.text);
+    if (!safeText) continue;
+
     if (block.kind === "h1") {
       y += 6;
       doc.setFont("helvetica", "bold");
       doc.setFontSize(15);
       doc.setTextColor(30, 41, 59);
-      const lines = doc.splitTextToSize(block.text, maxWidth);
+      const lines = doc.splitTextToSize(safeText, maxWidth);
       checkPageBreak(lines.length * 19 + 8);
       doc.text(lines, margin, y);
       y += lines.length * 19 + 6;
@@ -137,7 +159,7 @@ function buildPdfBlob(item: DeliverableItem): Blob {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(13);
       doc.setTextColor(79, 70, 229);
-      const lines = doc.splitTextToSize(block.text, maxWidth);
+      const lines = doc.splitTextToSize(safeText, maxWidth);
       checkPageBreak(lines.length * 17 + 6);
       doc.text(lines, margin, y);
       y += lines.length * 17 + 4;
@@ -145,7 +167,7 @@ function buildPdfBlob(item: DeliverableItem): Blob {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(11);
       doc.setTextColor(51, 65, 85);
-      const lines = doc.splitTextToSize(`•  ${block.text}`, maxWidth - 10);
+      const lines = doc.splitTextToSize(`-  ${safeText}`, maxWidth - 10);
       checkPageBreak(lines.length * 15 + 4);
       doc.text(lines, margin + 8, y);
       y += lines.length * 15 + 4;
@@ -153,11 +175,21 @@ function buildPdfBlob(item: DeliverableItem): Blob {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(11);
       doc.setTextColor(51, 65, 85);
-      const lines = doc.splitTextToSize(block.text, maxWidth);
+      const lines = doc.splitTextToSize(safeText, maxWidth);
       checkPageBreak(lines.length * 15 + 6);
       doc.text(lines, margin, y);
       y += lines.length * 15 + 6;
     }
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 24, { align: "right" });
+    doc.text("CoreX AI", margin, pageHeight - 24);
   }
 
   return doc.output("blob");

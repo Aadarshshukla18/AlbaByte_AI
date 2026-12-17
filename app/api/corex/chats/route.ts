@@ -151,6 +151,19 @@ async function verifyUserToken(token: string): Promise<{ id: string; email?: str
   return null;
 }
 
+function getCanonicalUserIds(verified: { id: string; email?: string }): {
+  primaryId: string;
+  legacyId: string | null;
+} {
+  const email = verified.email?.trim().toLowerCase();
+  const primaryId = toUserUuid(email ? `email:${email}` : verified.id);
+  const legacyId = toUserUuid(verified.id);
+  return {
+    primaryId,
+    legacyId: legacyId !== primaryId ? legacyId : null,
+  };
+}
+
 export async function GET(req: Request) {
   try {
     const token = extractBearerToken(req);
@@ -159,31 +172,47 @@ export async function GET(req: Request) {
       return Response.json({ chats: [], deleted: {}, synced: false }, { status: token ? 401 : 200 });
     }
 
-    const userId = toUserUuid(verified.id);
+    const { primaryId, legacyId } = getCanonicalUserIds(verified);
+    const idsToCheck = legacyId ? [primaryId, legacyId] : [primaryId];
+
     const { data, error } = await supabase
       .from("chat_messages")
-      .select("id, role, message, created_at")
-      .eq("user_id", userId)
+      .select("id, user_id, role, message, created_at")
+      .in("user_id", idsToCheck)
       .eq("role", "session_store")
-      .order("created_at", { ascending: false })
-      .limit(1);
+      .order("created_at", { ascending: false });
 
     if (!error && data && data.length > 0) {
-      const payload = parseStoredPayload(data[0].message);
+      let merged: StoredPayload = { chats: [], deleted: {} };
+      for (const row of data) {
+        const p = parseStoredPayload(row.message);
+        merged = mergeChatLists(merged, p.chats, [], p.deleted);
+      }
+      const localPrimary = await readLocalStore(primaryId);
+      if (localPrimary) {
+        merged = mergeChatLists(merged, localPrimary.chats, [], localPrimary.deleted);
+      }
       return Response.json({
-        chats: payload.chats,
-        deleted: payload.deleted,
+        chats: merged.chats,
+        deleted: merged.deleted,
         synced: true,
         backend: "supabase",
       });
     }
 
     // Fallback to server-side file store if Supabase chat_messages table is missing/blocked
-    const localPayload = await readLocalStore(userId);
-    if (localPayload) {
+    const localPrimary = await readLocalStore(primaryId);
+    const localLegacy = legacyId ? await readLocalStore(legacyId) : null;
+    if (localPrimary || localLegacy) {
+      const merged = mergeChatLists(
+        localPrimary || { chats: [], deleted: {} },
+        localLegacy?.chats || [],
+        [],
+        localLegacy?.deleted || {}
+      );
       return Response.json({
-        chats: localPayload.chats,
-        deleted: localPayload.deleted,
+        chats: merged.chats,
+        deleted: merged.deleted,
         synced: true,
         backend: "server-store",
       });
@@ -215,24 +244,34 @@ export async function POST(req: Request) {
       return Response.json({ synced: false }, { status: 400 });
     }
 
-    const userId = toUserUuid(verified.id);
+    const { primaryId, legacyId } = getCanonicalUserIds(verified);
+    const idsToCheck = legacyId ? [primaryId, legacyId] : [primaryId];
 
     const { data: existingRows, error: selectErr } = await supabase
       .from("chat_messages")
-      .select("id, message")
-      .eq("user_id", userId)
+      .select("id, user_id, message")
+      .in("user_id", idsToCheck)
       .eq("role", "session_store")
-      .order("created_at", { ascending: false })
-      .limit(1);
+      .order("created_at", { ascending: false });
 
-    const localExisting = await readLocalStore(userId);
-    const supabasePayload = !selectErr && existingRows?.[0]?.message
-      ? parseStoredPayload(existingRows[0].message)
-      : { chats: [], deleted: {} };
+    const localPrimary = await readLocalStore(primaryId);
+    const localLegacy = legacyId ? await readLocalStore(legacyId) : null;
 
-    const serverPayload = localExisting
-      ? mergeChatLists(supabasePayload, localExisting.chats, [], localExisting.deleted)
-      : supabasePayload;
+    let supabasePayload: StoredPayload = { chats: [], deleted: {} };
+    if (!selectErr && existingRows && existingRows.length > 0) {
+      for (const row of existingRows) {
+        const p = parseStoredPayload(row.message);
+        supabasePayload = mergeChatLists(supabasePayload, p.chats, [], p.deleted);
+      }
+    }
+
+    let serverPayload = supabasePayload;
+    if (localPrimary) {
+      serverPayload = mergeChatLists(serverPayload, localPrimary.chats, [], localPrimary.deleted);
+    }
+    if (localLegacy) {
+      serverPayload = mergeChatLists(serverPayload, localLegacy.chats, [], localLegacy.deleted);
+    }
 
     const merged = mergeChatLists(serverPayload, incomingChats, deletedIds, incomingDeleted);
     const serialized = JSON.stringify(merged);
@@ -242,12 +281,12 @@ export async function POST(req: Request) {
       await supabase
         .from("chat_messages")
         .delete()
-        .eq("user_id", userId)
+        .in("user_id", idsToCheck)
         .eq("role", "session_store");
 
       const { error } = await supabase.from("chat_messages").insert([
         {
-          user_id: userId,
+          user_id: primaryId,
           role: "session_store",
           message: serialized,
         },
@@ -255,7 +294,7 @@ export async function POST(req: Request) {
       supabaseOk = !error;
     }
 
-    const localOk = await writeLocalStore(userId, merged);
+    const localOk = await writeLocalStore(primaryId, merged);
 
     return Response.json({
       chats: merged.chats,

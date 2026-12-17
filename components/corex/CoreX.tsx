@@ -913,32 +913,73 @@ const mergeChatListsClient = (
     .slice(0, 40);
 };
 
-const persistChatsList = (updated: ChatSession[], deletedIds: string[] = []) => {
-  const safe = sanitizeChatsForStorage(updated);
+const getFreshAuthToken = async (forceRefresh = false): Promise<string> => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(safe));
+    const res = forceRefresh
+      ? await supabaseClient.auth.refreshSession()
+      : await supabaseClient.auth.getSession();
+    const session = res?.data?.session;
+    if (session?.access_token) {
+      localStorage.setItem("corebase_token", session.access_token);
+      setCorebaseToken(session.access_token);
+      if (session.user) {
+        const u = session.user;
+        const normalized = {
+          id: u.id,
+          email: u.email,
+          full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+        };
+        localStorage.setItem("corebase_user", JSON.stringify(normalized));
+        setCorebaseUser(normalized);
+      }
+      return session.access_token;
+    }
   } catch {}
-  if (corebaseToken) {
+  return localStorage.getItem("corebase_token") || corebaseToken || "";
+};
+
+const pushChatsToCloud = async (
+  safe: ChatSession[],
+  deletedIds: string[] = []
+): Promise<void> => {
+  const token = corebaseToken || localStorage.getItem("corebase_token") || "";
+  if (!token) return;
+  const doPost = (authToken: string) =>
     fetch("/api/corex/chats", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${corebaseToken}`,
+        Authorization: `Bearer ${authToken}`,
       },
       body: JSON.stringify({
         chats: safe,
         deletedIds,
         deleted: deletedMapRef.current,
       }),
-    })
-      .then((r) => r.json())
-      .then((res) => {
-        if (res?.deleted && typeof res.deleted === "object") {
-          deletedMapRef.current = res.deleted;
-        }
-      })
-      .catch(() => {});
-  }
+    });
+
+  try {
+    let r = await doPost(token);
+    if (r.status === 401) {
+      const fresh = await getFreshAuthToken(true);
+      if (fresh && fresh !== token) {
+        r = await doPost(fresh);
+      }
+    }
+    if (!r.ok) return;
+    const res = await r.json();
+    if (res?.deleted && typeof res.deleted === "object") {
+      deletedMapRef.current = res.deleted;
+    }
+  } catch {}
+};
+
+const persistChatsList = (updated: ChatSession[], deletedIds: string[] = []) => {
+  const safe = sanitizeChatsForStorage(updated);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(safe));
+  } catch {}
+  void pushChatsToCloud(safe, deletedIds);
 };
 
 const updateChatMeta = (id: string, patch: Partial<ChatSession>) => {
@@ -1162,26 +1203,43 @@ const cancelEmailPreview = (
       } catch {}
     }
 
-    if (!savedToken) {
-      supabaseClient.auth.getSession().then(({ data }) => {
-        const session = data?.session;
-        if (session?.access_token && session.user) {
-          const u = session.user;
-          const normalized = {
-            id: u.id,
-            email: u.email,
-            full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
-          };
-          localStorage.setItem("corebase_token", session.access_token);
-          localStorage.setItem("corebase_user", JSON.stringify(normalized));
-          setCorebaseToken(session.access_token);
-          setCorebaseUser(normalized);
-          const idKey = `corex_chats_${(u.email || u.id).toLowerCase()}`;
-          setStorageKey(idKey);
-          storageKeyRef.current = idKey;
-        }
-      });
-    }
+    // Always verify/refresh Supabase session on mount so expired tokens in localStorage never block cloud sync
+    supabaseClient.auth.getSession().then(({ data }) => {
+      const session = data?.session;
+      if (session?.access_token && session.user) {
+        const u = session.user;
+        const normalized = {
+          id: u.id,
+          email: u.email,
+          full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+        };
+        localStorage.setItem("corebase_token", session.access_token);
+        localStorage.setItem("corebase_user", JSON.stringify(normalized));
+        setCorebaseToken(session.access_token);
+        setCorebaseUser(normalized);
+        const idKey = `corex_chats_${(u.email || u.id).toLowerCase()}`;
+        setStorageKey(idKey);
+        storageKeyRef.current = idKey;
+      }
+    });
+
+    const { data: authSub } = supabaseClient.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token && session.user) {
+        const u = session.user;
+        const normalized = {
+          id: u.id,
+          email: u.email,
+          full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "User",
+        };
+        localStorage.setItem("corebase_token", session.access_token);
+        localStorage.setItem("corebase_user", JSON.stringify(normalized));
+        setCorebaseToken(session.access_token);
+        setCorebaseUser(normalized);
+        const idKey = `corex_chats_${(u.email || u.id).toLowerCase()}`;
+        setStorageKey(idKey);
+        storageKeyRef.current = idKey;
+      }
+    });
 
     const userIdentity = (parsedUser?.email || parsedUser?.id || "guest").toLowerCase();
     const key = `corex_chats_${userIdentity}`;
@@ -1236,6 +1294,9 @@ const cancelEmailPreview = (
     setActiveChatId(makeChatId());
     setMessages([]);
     setTimeout(() => inputRef.current?.focus(), 100);
+    return () => {
+      authSub?.subscription?.unsubscribe();
+    };
   }, []);
 
   // Reactively switch CoreX session when CoreBase account changes (logout / login as another user)
@@ -1287,10 +1348,20 @@ const cancelEmailPreview = (
     const syncFromCloud = async () => {
       if (cancelled || loadingRef.current) return;
       try {
-        const res = await fetch("/api/corex/chats", {
-          headers: { Authorization: `Bearer ${corebaseToken}` },
+        let activeToken = corebaseToken;
+        let res = await fetch("/api/corex/chats", {
+          headers: { Authorization: `Bearer ${activeToken}` },
           cache: "no-store",
         });
+        if (res.status === 401) {
+          const fresh = await getFreshAuthToken(true);
+          if (!fresh || cancelled) return;
+          activeToken = fresh;
+          res = await fetch("/api/corex/chats", {
+            headers: { Authorization: `Bearer ${activeToken}` },
+            cache: "no-store",
+          });
+        }
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || loadingRef.current) return;
@@ -1345,6 +1416,7 @@ const cancelEmailPreview = (
     window.addEventListener("focus", onVisibilityOrFocus);
     document.addEventListener("visibilitychange", onVisibilityOrFocus);
     window.addEventListener("storage", onStorage);
+    void syncFromCloud();
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         syncFromCloud();
@@ -1401,19 +1473,7 @@ const cancelEmailPreview = (
       try {
         localStorage.setItem(storageKey, JSON.stringify(safe));
       } catch {}
-      if (corebaseToken) {
-        fetch("/api/corex/chats", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${corebaseToken}`,
-          },
-          body: JSON.stringify({
-            chats: safe,
-            deleted: deletedMapRef.current,
-          }),
-        }).catch(() => {});
-      }
+      void pushChatsToCloud(safe);
       return updated;
     });
   }, [messages, activeChatId, mounted, storageKey, corebaseToken]);
