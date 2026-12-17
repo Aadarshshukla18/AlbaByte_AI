@@ -2883,16 +2883,16 @@ useEffect(() => {
                     <PanelLeft className="h-3.5 w-3.5" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => (isFullScreen ? setSidebarOpen(false) : setDockedSidebarOpen(false))}
-                  aria-label="Close sidebar"
-                  className={`${
-                    isFullScreen ? "md:hidden" : "cursor-pointer"
-                  } p-1 rounded-lg bg-white/[0.05] text-slate-300 hover:text-white`}
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                {!isFullScreen && (
+                  <button
+                    type="button"
+                    onClick={() => setDockedSidebarOpen(false)}
+                    aria-label="Close sidebar"
+                    className="cursor-pointer p-1 rounded-lg bg-white/[0.05] text-slate-300 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
 
