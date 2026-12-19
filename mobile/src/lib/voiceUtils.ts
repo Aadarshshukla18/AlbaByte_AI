@@ -1,6 +1,14 @@
 import * as Speech from "expo-speech";
-import { Audio } from "expo-av";
+import {
+  AudioModule,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  AudioRecorder,
+} from "expo-audio";
 import { COREX_CONFIG } from "./config";
+
+export type ActiveRecorder = AudioRecorder;
 
 export function stripMarkdownForSpeech(raw: string): string {
   return raw
@@ -38,28 +46,28 @@ export function stopSpeech() {
   Speech.stop();
 }
 
-export async function startAudioRecording(): Promise<Audio.Recording> {
-  const perm = await Audio.requestPermissionsAsync();
+export async function startAudioRecording(): Promise<AudioRecorder> {
+  const perm = await requestRecordingPermissionsAsync();
   if (!perm.granted) {
     throw new Error("Microphone permission is required for voice input.");
   }
-  await Audio.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
+  await setAudioModeAsync({
+    allowsRecording: true,
+    playsInSilentMode: true,
   });
-  const { recording } = await Audio.Recording.createAsync(
-    Audio.RecordingOptionsPresets.HIGH_QUALITY
-  );
-  return recording;
+  const recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+  await recorder.prepareToRecordAsync();
+  recorder.record();
+  return recorder;
 }
 
 export async function stopAndTranscribeAudio(
-  recording: Audio.Recording,
+  recorder: AudioRecorder,
   token: string | null
 ): Promise<string> {
-  await recording.stopAndUnloadAsync();
-  await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
-  const uri = recording.getURI();
+  await recorder.stop();
+  await setAudioModeAsync({ allowsRecording: false });
+  const uri = recorder.uri;
   if (!uri) {
     throw new Error("No audio recording URI was captured.");
   }

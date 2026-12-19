@@ -14,7 +14,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Clipboard from "expo-clipboard";
-import { Audio } from "expo-av";
 import {
   PanelLeft,
   Plus,
@@ -42,6 +41,7 @@ import { useSettings } from "../../src/context/SettingsContext";
 import { ChatMessageItem } from "../../src/lib/workspaceApi";
 import { phase4Api, MessageFeedbackItem } from "../../src/lib/phase4Api";
 import {
+  ActiveRecorder,
   speakAssistantReply,
   stopSpeech,
   startAudioRecording,
@@ -106,7 +106,7 @@ export default function WorkspaceScreen() {
 
   const [draft, setDraft] = useState("");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [recording, setRecording] = useState<Audio.Recording | null>(null);
+  const [recording, setRecording] = useState<ActiveRecorder | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);

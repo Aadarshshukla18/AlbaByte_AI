@@ -8,11 +8,6 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#060a14",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#060a14"
-    },
     "ios": {
       "bundleIdentifier": "com.corex.ai",
       "supportsTablet": true,
@@ -50,11 +45,21 @@
       "expo-sharing",
       "expo-notifications",
       [
-        "expo-av",
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#060a14"
+        }
+      ],
+      [
+        "expo-audio",
         {
           "microphonePermission": "CoreX AI uses the microphone for voice input and speech-to-text."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "extra": {
       "router": {
