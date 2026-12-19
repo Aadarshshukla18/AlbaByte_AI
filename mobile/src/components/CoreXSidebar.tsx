@@ -9,6 +9,8 @@ import {
   StyleSheet,
   Image,
   Alert,
+  Vibration,
+  Pressable,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -22,6 +24,13 @@ import {
   MessageSquare,
   Trash2,
   BookOpen,
+  Pencil,
+  Archive,
+  Lock,
+  Unlock,
+  FolderInput,
+  X,
+  Check,
 } from "lucide-react-native";
 import { COREX_DARK } from "../theme/colors";
 import { useAuth } from "../context/AuthContext";
@@ -46,14 +55,53 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
     openProject,
     createProject,
     deleteProject,
+    pinChat,
+    renameChat,
+    archiveChat,
+    lockChat,
+    deleteChat,
+    assignChatToProject,
   } = useWorkspace();
 
   const [search, setSearch] = useState("");
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [profileMenuVisible, setProfileMenuVisible] = useState(false);
+  const [contextChat, setContextChat] = useState<any | null>(null);
+  const [renameModalVisible, setRenameModalVisible] = useState(false);
+  const [renameInput, setRenameInput] = useState("");
+  const [projectPickerVisible, setProjectPickerVisible] = useState(false);
 
   const needle = search.trim().toLowerCase();
+
+  const handleChatPress = (chat: any) => {
+    if (chat.locked) {
+      Alert.alert(
+        "Locked Conversation",
+        `"${chat.title}" is protected with chat lock. Open conversation?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Open",
+            onPress: () => {
+              selectChat(chat.id);
+              onClose();
+            },
+          },
+        ]
+      );
+      return;
+    }
+    selectChat(chat.id);
+    onClose();
+  };
+
+  const handleChatLongPress = (chat: any) => {
+    try {
+      Vibration.vibrate(40);
+    } catch {}
+    setContextChat(chat);
+  };
   const pinnedChats = useMemo(
     () =>
       chats.filter(
@@ -246,10 +294,9 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                     return (
                       <TouchableOpacity
                         key={chat.id}
-                        onPress={() => {
-                          selectChat(chat.id);
-                          onClose();
-                        }}
+                        onPress={() => handleChatPress(chat)}
+                        onLongPress={() => handleChatLongPress(chat)}
+                        delayLongPress={400}
                         style={[styles.itemRow, active && styles.itemRowActive]}
                       >
                         <Pin size={13} color="#fbbf24" />
@@ -259,6 +306,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                         >
                           {chat.title}
                         </Text>
+                        {chat.locked && <Lock size={12} color="#fbbf24" />}
                       </TouchableOpacity>
                     );
                   })}
@@ -278,10 +326,9 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                   return (
                     <TouchableOpacity
                       key={chat.id}
-                      onPress={() => {
-                        selectChat(chat.id);
-                        onClose();
-                      }}
+                      onPress={() => handleChatPress(chat)}
+                      onLongPress={() => handleChatLongPress(chat)}
+                      delayLongPress={400}
                       style={[styles.itemRow, active && styles.itemRowActive]}
                     >
                       <MessageSquare
@@ -294,6 +341,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                       >
                         {chat.title}
                       </Text>
+                      {chat.locked && <Lock size={12} color="#fbbf24" />}
                     </TouchableOpacity>
                   );
                 })
@@ -333,6 +381,267 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
         onClose={() => setProfileMenuVisible(false)}
         onSidebarClose={onClose}
       />
+
+      {/* ChatGPT-style Floating Contextual Action Menu */}
+      <Modal
+        visible={!!contextChat && !renameModalVisible && !projectPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setContextChat(null)}
+      >
+        <Pressable
+          style={styles.contextBackdrop}
+          onPress={() => setContextChat(null)}
+        >
+          <View style={styles.contextCard}>
+            <View style={styles.contextHeader}>
+              <Text numberOfLines={1} style={styles.contextTitle}>
+                {contextChat?.title}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setContextChat(null)}
+                style={styles.contextCloseBtn}
+              >
+                <X size={16} color={COREX_DARK.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.contextDivider} />
+
+            {/* 1. Pin / Unpin */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={async () => {
+                if (!contextChat) return;
+                await pinChat(contextChat.id);
+                setContextChat(null);
+              }}
+            >
+              <Pin size={18} color="#ffffff" />
+              <Text style={styles.contextItemText}>
+                {contextChat?.pinned ? "Unpin conversation" : "Pin conversation"}
+              </Text>
+            </TouchableOpacity>
+
+            {/* 2. Rename */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={() => {
+                if (!contextChat) return;
+                setRenameInput(contextChat.title);
+                setRenameModalVisible(true);
+              }}
+            >
+              <Pencil size={18} color="#ffffff" />
+              <Text style={styles.contextItemText}>Rename</Text>
+            </TouchableOpacity>
+
+            {/* 3. Add to Project */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={() => {
+                setProjectPickerVisible(true);
+              }}
+            >
+              <FolderInput size={18} color="#ffffff" />
+              <Text style={styles.contextItemText}>
+                {contextChat?.projectId ? "Change project" : "Add to project"}
+              </Text>
+            </TouchableOpacity>
+
+            {/* 4. Archive */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={async () => {
+                if (!contextChat) return;
+                await archiveChat(contextChat.id);
+                setContextChat(null);
+              }}
+            >
+              <Archive size={18} color="#ffffff" />
+              <Text style={styles.contextItemText}>
+                {contextChat?.archived ? "Unarchive conversation" : "Archive conversation"}
+              </Text>
+            </TouchableOpacity>
+
+            {/* 5. Lock Chat */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={async () => {
+                if (!contextChat) return;
+                await lockChat(contextChat.id);
+                setContextChat(null);
+              }}
+            >
+              {contextChat?.locked ? (
+                <Unlock size={18} color="#fbbf24" />
+              ) : (
+                <Lock size={18} color="#ffffff" />
+              )}
+              <Text style={styles.contextItemText}>
+                {contextChat?.locked ? "Unlock conversation" : "Lock conversation"}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.contextDivider} />
+
+            {/* 6. Delete */}
+            <TouchableOpacity
+              style={styles.contextItem}
+              onPress={() => {
+                if (!contextChat) return;
+                const target = contextChat;
+                Alert.alert(
+                  "Delete Conversation",
+                  `Are you sure you want to permanently delete "${target.title}"?`,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Delete",
+                      style: "destructive",
+                      onPress: async () => {
+                        await deleteChat(target.id);
+                        setContextChat(null);
+                      },
+                    },
+                  ]
+                );
+              }}
+            >
+              <Trash2 size={18} color="#ef4444" />
+              <Text style={[styles.contextItemText, styles.contextItemDelete]}>
+                Delete
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Rename Chat Modal */}
+      <Modal
+        visible={renameModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameModalVisible(false)}
+      >
+        <Pressable
+          style={styles.contextBackdrop}
+          onPress={() => setRenameModalVisible(false)}
+        >
+          <View style={styles.dialogCard}>
+            <Text style={styles.dialogTitle}>Rename Conversation</Text>
+            <TextInput
+              value={renameInput}
+              onChangeText={setRenameInput}
+              placeholder="Enter new conversation title"
+              placeholderTextColor={COREX_DARK.textMuted}
+              style={styles.dialogInput}
+              autoFocus
+              selectTextOnFocus
+            />
+            <View style={styles.dialogBtnRow}>
+              <TouchableOpacity
+                style={styles.dialogCancelBtn}
+                onPress={() => setRenameModalVisible(false)}
+              >
+                <Text style={styles.dialogCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.dialogSaveBtn}
+                onPress={async () => {
+                  if (contextChat && renameInput.trim()) {
+                    await renameChat(contextChat.id, renameInput.trim());
+                  }
+                  setRenameModalVisible(false);
+                  setContextChat(null);
+                }}
+              >
+                <Text style={styles.dialogSaveText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Add / Assign to Project Modal */}
+      <Modal
+        visible={projectPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setProjectPickerVisible(false)}
+      >
+        <Pressable
+          style={styles.contextBackdrop}
+          onPress={() => setProjectPickerVisible(false)}
+        >
+          <View style={styles.dialogCard}>
+            <Text style={styles.dialogTitle}>Add to Project</Text>
+            <Text style={styles.dialogSub}>
+              Select a project workspace for this conversation.
+            </Text>
+            <ScrollView style={{ maxHeight: 200, marginVertical: 8 }}>
+              {projects.length === 0 ? (
+                <Text style={styles.emptyHint}>No projects created yet.</Text>
+              ) : (
+                projects.map((proj) => {
+                  const isCurrent = contextChat?.projectId === proj.id;
+                  return (
+                    <TouchableOpacity
+                      key={proj.id}
+                      style={[
+                        styles.projectPickerItem,
+                        isCurrent && styles.projectPickerItemActive,
+                      ]}
+                      onPress={async () => {
+                        if (contextChat) {
+                          await assignChatToProject(contextChat.id, proj.id);
+                        }
+                        setProjectPickerVisible(false);
+                        setContextChat(null);
+                      }}
+                    >
+                      <FolderOpen
+                        size={16}
+                        color={isCurrent ? "#22d3ee" : "#ffffff"}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.projectPickerText,
+                          isCurrent && styles.projectPickerTextActive,
+                        ]}
+                      >
+                        {proj.name}
+                      </Text>
+                      {isCurrent && <Check size={14} color="#22d3ee" />}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+            {contextChat?.projectId && (
+              <TouchableOpacity
+                style={styles.removeProjectBtn}
+                onPress={async () => {
+                  if (contextChat) {
+                    await assignChatToProject(contextChat.id, null);
+                  }
+                  setProjectPickerVisible(false);
+                  setContextChat(null);
+                }}
+              >
+                <Text style={styles.removeProjectText}>Remove from project</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.dialogCancelBtn}
+              onPress={() => setProjectPickerVisible(false)}
+            >
+              <Text style={styles.dialogCancelText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
     </>
   );
 }
@@ -491,4 +800,163 @@ const styles = StyleSheet.create({
   userInfo: { flex: 1 },
   userName: { fontSize: 12.5, fontWeight: "600", color: COREX_DARK.text },
   userEmail: { fontSize: 10.5, color: COREX_DARK.textMuted },
+  contextBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.72)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  contextCard: {
+    width: "100%",
+    maxWidth: 320,
+    backgroundColor: "#111827",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.12)",
+    paddingVertical: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    elevation: 20,
+  },
+  contextHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  contextTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#ffffff",
+    letterSpacing: -0.2,
+  },
+  contextCloseBtn: {
+    padding: 4,
+    marginLeft: 8,
+  },
+  contextDivider: {
+    height: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    marginVertical: 4,
+  },
+  contextItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  contextItemText: {
+    fontSize: 14,
+    color: "#ffffff",
+    fontWeight: "500",
+  },
+  contextItemDelete: {
+    color: "#ef4444",
+    fontWeight: "600",
+  },
+  dialogCard: {
+    width: "100%",
+    maxWidth: 340,
+    backgroundColor: "#111827",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.12)",
+    padding: 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    elevation: 20,
+  },
+  dialogTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#ffffff",
+    marginBottom: 4,
+  },
+  dialogSub: {
+    fontSize: 12,
+    color: COREX_DARK.textMuted,
+    marginBottom: 12,
+  },
+  dialogInput: {
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: "#ffffff",
+    fontSize: 14,
+    marginBottom: 16,
+  },
+  dialogBtnRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+  },
+  dialogCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    alignItems: "center",
+  },
+  dialogCancelText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  dialogSaveBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: COREX_DARK.accentPrimary,
+    alignItems: "center",
+  },
+  dialogSaveText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  projectPickerItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 4,
+    backgroundColor: "rgba(255, 255, 255, 0.04)",
+  },
+  projectPickerItemActive: {
+    backgroundColor: "rgba(6, 182, 212, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(6, 182, 212, 0.3)",
+  },
+  projectPickerText: {
+    flex: 1,
+    fontSize: 13,
+    color: "#ffffff",
+  },
+  projectPickerTextActive: {
+    color: "#22d3ee",
+    fontWeight: "600",
+  },
+  removeProjectBtn: {
+    paddingVertical: 8,
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  removeProjectText: {
+    fontSize: 12,
+    color: "#f59e0b",
+    fontWeight: "500",
+  },
 });

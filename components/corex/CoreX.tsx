@@ -11,6 +11,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import FilePreviewModal from "./FilePreviewModal";
 import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
+import { smartAutocorrectText } from "@/lib/corex/autocorrect";
 
 const MARKDOWN_PLUGINS = [remarkGfm, [remarkMath, { singleDollarTextMath: true }] as any];
 const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }] as any];
@@ -2491,7 +2492,8 @@ setLoading(false);
 
   const handleSend = async () => {
     const latestText = inputRef.current?.value ?? input;
-    await sendMessage(latestText);
+    const cleanText = smartAutocorrectText(latestText.trim());
+    await sendMessage(cleanText);
   };
 
   useEffect(() => {
@@ -2552,6 +2554,7 @@ setLoading(false);
 
       audioChunksRef.current = [];
       livePreviewTextRef.current = "";
+      const basePrefix = input.trim() ? `${input.trim()} ` : "";
 
       // Live text preview while speaking (best-effort; Gemini refines on stop)
       const SpeechRec =
@@ -2571,8 +2574,9 @@ setLoading(false);
             }
             const joined = parts.join(" ");
             if (joined && listeningRef.current && !voiceCancelledRef.current) {
-              livePreviewTextRef.current = joined;
-              setInput(joined);
+              const combined = `${basePrefix}${joined}`;
+              livePreviewTextRef.current = combined;
+              setInput(combined);
             }
           };
           previewRec.onerror = () => {};
@@ -2635,15 +2639,17 @@ setLoading(false);
 
           const data = await res.json();
           const fallback = livePreviewTextRef.current.trim();
-          const text = ((res.ok ? data?.transcript : "") || fallback).trim();
+          const raw = ((res.ok ? data?.transcript : "") || fallback).trim();
+          const corrected = smartAutocorrectText(raw);
+          const fullText = basePrefix ? `${basePrefix}${corrected}` : corrected;
 
-          if (!text) {
+          if (!fullText) {
             setVoiceError(data?.error || "Could not hear anything clearly. Please try again.");
             return;
           }
 
           if (voiceSessionRef.current === myVoiceSession) {
-            setInput(text);
+            setInput(fullText);
             setTimeout(() => inputRef.current?.focus(), 40);
           }
         } catch (err: any) {
@@ -4550,6 +4556,10 @@ useEffect(() => {
               }
             }}
             placeholder="Ask AlbaByte"
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            spellCheck={true}
+            inputMode="text"
             className={`flex-1 min-w-0 min-h-[40px] bg-transparent px-1.5 py-2 text-sm outline-none resize-none max-h-36 overflow-y-auto leading-6 ${
               isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
             }`}

@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect } from "expo-router";
@@ -38,6 +39,7 @@ import { COREX_DARK } from "../../src/theme/colors";
 import { useAuth } from "../../src/context/AuthContext";
 import { useWorkspace } from "../../src/context/WorkspaceContext";
 import { useSettings } from "../../src/context/SettingsContext";
+import { smartAutocorrectText } from "../../src/lib/autocorrect";
 import { ChatMessageItem } from "../../src/lib/workspaceApi";
 import { phase4Api, MessageFeedbackItem } from "../../src/lib/phase4Api";
 import {
@@ -174,8 +176,18 @@ export default function WorkspaceScreen() {
 
   const activeChat = chats.find((c) => c.id === activeChatId);
 
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      });
+    });
+    return () => sub.remove();
+  }, []);
+
   const handleSend = () => {
-    let text = draft.trim();
+    const correctedDraft = smartAutocorrectText(draft.trim());
+    let text = correctedDraft;
     if (selectedAttachment) {
       const attachmentNote = `[Attached File: ${selectedAttachment.name}]`;
       text = text ? `${text}\n\n${attachmentNote}` : attachmentNote;
@@ -191,9 +203,10 @@ export default function WorkspaceScreen() {
     if (recording) {
       setTranscribing(true);
       try {
-        const transcript = await stopAndTranscribeAudio(recording, token);
+        const rawTranscript = await stopAndTranscribeAudio(recording, token);
         setRecording(null);
-        if (transcript) {
+        if (rawTranscript) {
+          const transcript = smartAutocorrectText(rawTranscript);
           setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
         }
       } catch {
@@ -688,6 +701,11 @@ export default function WorkspaceScreen() {
             }
             placeholderTextColor={palette.textMuted}
             multiline
+            autoCapitalize="sentences"
+            autoCorrect={true}
+            spellCheck={true}
+            keyboardType="default"
+            inputMode="text"
             editable={!generating}
             style={[styles.composerInput, { color: palette.text }]}
           />

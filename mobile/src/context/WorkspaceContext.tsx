@@ -39,6 +39,12 @@ type WorkspaceContextValue = {
   openProject: (projectId: string) => void;
   createProject: (name: string, description?: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
+  pinChat: (chatId: string) => Promise<void>;
+  renameChat: (chatId: string, newTitle: string) => Promise<void>;
+  archiveChat: (chatId: string) => Promise<void>;
+  lockChat: (chatId: string) => Promise<void>;
+  deleteChat: (chatId: string) => Promise<void>;
+  assignChatToProject: (chatId: string, projectId: string | null) => Promise<void>;
   sendMessage: (text: string) => Promise<void>;
   stopGeneration: () => void;
   regenerateLastResponse: () => Promise<void>;
@@ -535,6 +541,105 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     await sendMessage(userMsg.text, baseMsgs);
   }, [generating, messages, sendMessage]);
 
+  const pinChat = useCallback(
+    async (chatId: string) => {
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.map((c) =>
+          c.id === chatId ? { ...c, pinned: !c.pinned, updatedAt: Date.now() } : c
+        );
+        return next;
+      });
+      await persistChats(next);
+    },
+    [persistChats]
+  );
+
+  const renameChat = useCallback(
+    async (chatId: string, newTitle: string) => {
+      const clean = newTitle.trim();
+      if (!clean) return;
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.map((c) =>
+          c.id === chatId
+            ? { ...c, title: clean, titleSource: "manual", updatedAt: Date.now() }
+            : c
+        );
+        return next;
+      });
+      await persistChats(next);
+    },
+    [persistChats]
+  );
+
+  const archiveChat = useCallback(
+    async (chatId: string) => {
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.map((c) =>
+          c.id === chatId ? { ...c, archived: !c.archived, updatedAt: Date.now() } : c
+        );
+        return next;
+      });
+      await persistChats(next);
+    },
+    [persistChats]
+  );
+
+  const lockChat = useCallback(
+    async (chatId: string) => {
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.map((c) =>
+          c.id === chatId ? { ...c, locked: !c.locked, updatedAt: Date.now() } : c
+        );
+        return next;
+      });
+      await persistChats(next);
+    },
+    [persistChats]
+  );
+
+  const deleteChat = useCallback(
+    async (chatId: string) => {
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.filter((c) => c.id !== chatId);
+        return next;
+      });
+      if (token) {
+        await workspaceApi.syncChats(token, next, [chatId]).catch(() => {});
+      }
+      if (activeChatIdRef.current === chatId) {
+        startNewChat();
+      }
+    },
+    [token, startNewChat]
+  );
+
+  const assignChatToProject = useCallback(
+    async (chatId: string, projectId: string | null) => {
+      const proj = projectId ? projectsRef.current.find((p) => p.id === projectId) : null;
+      let next: ChatSessionItem[] = [];
+      setChats((prev) => {
+        next = prev.map((c) =>
+          c.id === chatId
+            ? {
+                ...c,
+                projectId: proj ? proj.id : undefined,
+                project: proj ? proj.name : undefined,
+                updatedAt: Date.now(),
+              }
+            : c
+        );
+        return next;
+      });
+      await persistChats(next);
+    },
+    [persistChats]
+  );
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -557,6 +662,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         openProject,
         createProject,
         deleteProject,
+        pinChat,
+        renameChat,
+        archiveChat,
+        lockChat,
+        deleteChat,
+        assignChatToProject,
         sendMessage: (t: string) => sendMessage(t),
         stopGeneration,
         regenerateLastResponse,

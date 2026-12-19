@@ -6,8 +6,14 @@ const serverUrl = process.env.COREX_SERVER_URL || "http://10.0.2.2:3000";
 
 const config: CapacitorConfig = {
   appId: "com.corex.ai",
-  appName: "CoreX AI",
+  appName: "AlbaByte",
   webDir: "public",
+  plugins: {
+    Keyboard: {
+      resize: "body",
+      resizeOnFullScreen: true,
+    },
+  },
   server: {
     url: serverUrl,
     cleartext: serverUrl.startsWith("http://"),
