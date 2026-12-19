@@ -1,0 +1,576 @@
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
+import { useAuth } from "./AuthContext";
+import {
+  workspaceApi,
+  ChatSessionItem,
+  ChatMessageItem,
+  ProjectItem,
+} from "../lib/workspaceApi";
+import {
+  streamCoreXChat,
+  generateAutoChatTitle,
+  ThinkingStepItem,
+} from "../lib/chatStream";
+
+type WorkspaceContextValue = {
+  chats: ChatSessionItem[];
+  projects: ProjectItem[];
+  activeChatId: string;
+  activeProjectId: string | null;
+  temporaryMode: boolean;
+  setTemporaryMode: (enabled: boolean) => void;
+  pendingDraft: string;
+  setPendingDraft: (text: string) => void;
+  messages: ChatMessageItem[];
+  generating: boolean;
+  liveSteps: ThinkingStepItem[];
+  thinkingElapsedMs: number;
+  loadingWorkspace: boolean;
+  refreshWorkspace: () => Promise<void>;
+  selectChat: (chatId: string) => void;
+  startNewChat: (projectId?: string | null) => void;
+  openProject: (projectId: string) => void;
+  createProject: (name: string, description?: string) => Promise<void>;
+  deleteProject: (projectId: string) => Promise<void>;
+  sendMessage: (text: string) => Promise<void>;
+  stopGeneration: () => void;
+  regenerateLastResponse: () => Promise<void>;
+};
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+function makeChatId(): string {
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const { token, user, refreshToken } = useAuth();
+  const [chats, setChats] = useState<ChatSessionItem[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string>(makeChatId);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [temporaryMode, setTemporaryModeState] = useState<boolean>(false);
+  const [pendingDraft, setPendingDraft] = useState<string>("");
+  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [generating, setGenerating] = useState<boolean>(false);
+  const [liveSteps, setLiveSteps] = useState<ThinkingStepItem[]>([]);
+  const [thinkingElapsedMs, setThinkingElapsedMs] = useState<number>(0);
+  const [loadingWorkspace, setLoadingWorkspace] = useState<boolean>(false);
+
+  const abortRef = useRef<(() => void) | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const requestIdRef = useRef<number>(0);
+  const chatsRef = useRef<ChatSessionItem[]>([]);
+  const projectsRef = useRef<ProjectItem[]>([]);
+  const activeChatIdRef = useRef<string>(activeChatId);
+  const activeProjectIdRef = useRef<string | null>(activeProjectId);
+  const temporaryModeRef = useRef<boolean>(temporaryMode);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
+  useEffect(() => {
+    temporaryModeRef.current = temporaryMode;
+  }, [temporaryMode]);
+
+  const stopTimer = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const stopGeneration = useCallback(() => {
+    requestIdRef.current += 1;
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+    }
+    stopTimer();
+    setGenerating(false);
+    setLiveSteps([]);
+    setThinkingElapsedMs(0);
+    setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      if (last.role === "user") {
+        return [
+          ...prev,
+          {
+            role: "assistant",
+            text: "_Generation stopped._",
+            aborted: true,
+          },
+        ];
+      }
+      return prev;
+    });
+  }, []);
+
+  const persistChats = useCallback(
+    async (nextChats: ChatSessionItem[]) => {
+      if (!token) return;
+      try {
+        await workspaceApi.syncChats(token, nextChats);
+      } catch (err: any) {
+        if (String(err?.message || "").includes("401")) {
+          const fresh = await refreshToken();
+          if (fresh) {
+            await workspaceApi.syncChats(fresh, nextChats).catch(() => {});
+          }
+        }
+      }
+    },
+    [token, refreshToken]
+  );
+
+  const refreshWorkspace = useCallback(async () => {
+    if (!token || !user) {
+      setChats([]);
+      setProjects([]);
+      setMessages([]);
+      return;
+    }
+    setLoadingWorkspace(true);
+    try {
+      let activeTok = token;
+      try {
+        const [chatsRes, projectsRes] = await Promise.all([
+          workspaceApi.fetchChats(activeTok),
+          workspaceApi.fetchProjects(activeTok),
+        ]);
+        const nextChats = Array.isArray(chatsRes.chats) ? chatsRes.chats : [];
+        setChats(nextChats);
+        setProjects(Array.isArray(projectsRes.projects) ? projectsRes.projects : []);
+        const current = nextChats.find((c) => c.id === activeChatIdRef.current);
+        if (current && Array.isArray(current.messages)) {
+          setMessages((curr) =>
+            current.messages.length > curr.length ? current.messages : curr
+          );
+        }
+      } catch (err: any) {
+        if (String(err?.message || "").includes("401")) {
+          activeTok = await refreshToken();
+          if (activeTok) {
+            const [chatsRes, projectsRes] = await Promise.all([
+              workspaceApi.fetchChats(activeTok),
+              workspaceApi.fetchProjects(activeTok),
+            ]);
+            setChats(Array.isArray(chatsRes.chats) ? chatsRes.chats : []);
+            setProjects(Array.isArray(projectsRes.projects) ? projectsRes.projects : []);
+          }
+        }
+      }
+    } catch {
+    } finally {
+      setLoadingWorkspace(false);
+    }
+  }, [token, user, refreshToken]);
+
+  useEffect(() => {
+    void refreshWorkspace();
+  }, [refreshWorkspace]);
+
+  const setTemporaryMode = useCallback((enabled: boolean) => {
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+    }
+    stopTimer();
+    setGenerating(false);
+    setLiveSteps([]);
+    setTemporaryModeState(enabled);
+    setActiveProjectId(null);
+    setActiveChatId(enabled ? `temp-${Date.now()}` : makeChatId());
+    setMessages([]);
+  }, []);
+
+  const selectChat = useCallback(
+    (chatId: string) => {
+      if (abortRef.current) {
+        abortRef.current();
+        abortRef.current = null;
+      }
+      stopTimer();
+      setGenerating(false);
+      setLiveSteps([]);
+      setTemporaryModeState(false);
+      const found = chatsRef.current.find((c) => c.id === chatId);
+      setActiveChatId(chatId);
+      setActiveProjectId(found?.projectId || null);
+      setMessages(found?.messages || []);
+    },
+    []
+  );
+
+  const startNewChat = useCallback((projectId: string | null = null) => {
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+    }
+    stopTimer();
+    setGenerating(false);
+    setLiveSteps([]);
+    setActiveChatId(
+      temporaryModeRef.current ? `temp-${Date.now()}` : makeChatId()
+    );
+    setActiveProjectId(temporaryModeRef.current ? null : projectId);
+    setMessages([]);
+  }, []);
+
+  const openProject = useCallback((projectId: string) => {
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+    }
+    stopTimer();
+    setGenerating(false);
+    setLiveSteps([]);
+    setActiveProjectId(projectId);
+    setActiveChatId(makeChatId());
+    setMessages([]);
+  }, []);
+
+  const createProject = useCallback(
+    async (name: string, description = "") => {
+      if (!token || !name.trim()) return;
+      const res = await workspaceApi.createProject(token, name.trim(), description.trim());
+      if (Array.isArray(res.projects)) setProjects(res.projects);
+      if (res.project?.id) setActiveProjectId(res.project.id);
+    },
+    [token]
+  );
+
+  const deleteProject = useCallback(
+    async (projectId: string) => {
+      if (!token) return;
+      const res = await workspaceApi.deleteProject(token, projectId);
+      if (Array.isArray(res.projects)) setProjects(res.projects);
+      if (activeProjectId === projectId) setActiveProjectId(null);
+    },
+    [token, activeProjectId]
+  );
+
+  const commitMessagesAndMaybeTitle = useCallback(
+    async (
+      chatId: string,
+      nextMessages: ChatMessageItem[],
+      projId: string | null
+    ) => {
+      const now = Date.now();
+      const projObj = projId
+        ? projectsRef.current.find((p) => p.id === projId)
+        : undefined;
+
+      let updatedList: ChatSessionItem[] = [];
+      let existingChat: ChatSessionItem | undefined;
+
+      setChats((prev) => {
+        existingChat = prev.find((c) => c.id === chatId);
+        if (existingChat) {
+          updatedList = prev.map((c) =>
+            c.id === chatId
+              ? {
+                  ...c,
+                  projectId: c.projectId || projId || undefined,
+                  project: c.project || projObj?.name,
+                  updatedAt: now,
+                  messages: nextMessages,
+                }
+              : c
+          );
+        } else {
+          updatedList = [
+            {
+              id: chatId,
+              title: "New Chat",
+              titleSource: "placeholder",
+              titleUpdatedAtMsgCount: 0,
+              projectId: projId || undefined,
+              project: projObj?.name,
+              createdAt: now,
+              updatedAt: now,
+              messages: nextMessages,
+            },
+            ...prev,
+          ];
+        }
+        return updatedList;
+      });
+
+      void persistChats(updatedList);
+
+      // AI Automatic Chat Title Generation
+      const hasAssistant = nextMessages.some(
+        (m) => m.role === "assistant" && m.text.trim() && !m.aborted
+      );
+      if (!hasAssistant) return;
+
+      const target = existingChat;
+      if (target?.titleSource === "manual") return;
+
+      const needsInitial =
+        !target ||
+        !target.title ||
+        target.title === "New Chat" ||
+        target.titleSource === "placeholder" ||
+        !target.titleSource;
+      const lastCount = target?.titleUpdatedAtMsgCount || 0;
+      const needsShiftCheck = !needsInitial && nextMessages.length - lastCount >= 6;
+      if (!needsInitial && !needsShiftCheck) return;
+
+      const titleRes = await generateAutoChatTitle({
+        messages: nextMessages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+        currentTitle: needsInitial ? "" : target?.title,
+        allowUpdate: needsShiftCheck,
+        projectName: projObj?.name || target?.project || "",
+      });
+
+      if (titleRes?.title) {
+        setChats((prev) => {
+          const renamed = prev.map((c) =>
+            c.id === chatId && c.titleSource !== "manual"
+              ? {
+                  ...c,
+                  title: titleRes.changed || needsInitial ? titleRes.title : c.title,
+                  titleSource: "auto" as const,
+                  titleUpdatedAtMsgCount: nextMessages.length,
+                  updatedAt: Date.now(),
+                }
+              : c
+          );
+          void persistChats(renamed);
+          return renamed;
+        });
+      }
+    },
+    [persistChats]
+  );
+
+  const sendMessage = useCallback(
+    async (rawText: string, overrideBaseMessages?: ChatMessageItem[]) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+
+      if (abortRef.current) {
+        abortRef.current();
+        abortRef.current = null;
+      }
+      stopTimer();
+
+      const reqId = ++requestIdRef.current;
+      const isTemp = temporaryModeRef.current;
+      const chatId = activeChatIdRef.current;
+      const projId = isTemp ? null : activeProjectIdRef.current;
+
+      const base = overrideBaseMessages ?? messages;
+      const withUser: ChatMessageItem[] = overrideBaseMessages
+        ? overrideBaseMessages
+        : [...base, { role: "user", text: trimmed }];
+
+      setMessages(withUser);
+      setGenerating(true);
+      setLiveSteps([]);
+      setThinkingElapsedMs(0);
+
+      const startedAt = Date.now();
+      timerRef.current = setInterval(() => {
+        if (requestIdRef.current !== reqId) {
+          stopTimer();
+          return;
+        }
+        setThinkingElapsedMs(Date.now() - startedAt);
+      }, 120);
+
+      const projObj = projId
+        ? projectsRef.current.find((p) => p.id === projId)
+        : undefined;
+
+      const projectContext = projObj
+        ? {
+            projectId: projObj.id,
+            projectName: projObj.name,
+            description: projObj.description || "",
+            files: (projObj.files || []).slice(0, 8).map((f) => ({
+              name: f.name,
+              mimeType: f.mimeType,
+              textContent: f.textContent,
+            })),
+            conversations: chatsRef.current
+              .filter(
+                (c) =>
+                  !c.archived &&
+                  c.id !== chatId &&
+                  (c.projectId === projObj.id || c.project === projObj.name)
+              )
+              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+              .slice(0, 10)
+              .map((c) => ({
+                title: c.title,
+                turns: (c.messages || []).slice(-6).map((m) => ({
+                  role: m.role,
+                  text: String(m.text || "").replace(/\s+/g, " ").slice(0, 260),
+                })),
+              })),
+          }
+        : undefined;
+
+      const otherChats = chatsRef.current.filter(
+        (c) =>
+          !c.archived &&
+          c.id !== chatId &&
+          (!projObj || (c.projectId !== projObj.id && c.project !== projObj.name))
+      );
+      const savedChatsContext = isTemp
+        ? ""
+        : otherChats
+            .slice(0, 8)
+            .map((c) => {
+              const turns = (c.messages || [])
+                .slice(-2)
+                .map(
+                  (m) =>
+                    `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "")
+                      .replace(/\s+/g, " ")
+                      .slice(0, 140)}`
+                )
+                .join("\n");
+              return `• "${c.title}":\n${turns}`;
+            })
+            .join("\n");
+
+      const handle = streamCoreXChat(
+        {
+          message: trimmed,
+          userId: user?.id,
+          userEmail: user?.email,
+          corebaseToken: token,
+          chatId,
+          history: withUser.slice(0, -1).slice(-12).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+          savedChatsContext: savedChatsContext || undefined,
+          projectContext,
+        },
+        {
+          onStepStart: (step) => {
+            if (requestIdRef.current !== reqId) return;
+            setLiveSteps((prev) => [...prev, step]);
+          },
+          onStepEnd: (id, durationMs) => {
+            if (requestIdRef.current !== reqId) return;
+            setLiveSteps((prev) =>
+              prev.map((s) =>
+                s.id === id ? { ...s, status: "done", durationMs } : s
+              )
+            );
+          },
+          onFinal: (reply, totalMs) => {
+            if (requestIdRef.current !== reqId) return;
+            stopTimer();
+            abortRef.current = null;
+            setGenerating(false);
+            setLiveSteps([]);
+
+            const assistantMsg: ChatMessageItem = {
+              role: "assistant",
+              text: reply || "Done.",
+              thinkingTotalMs: totalMs || Date.now() - startedAt,
+            };
+            const finalMsgs = [...withUser, assistantMsg];
+            setMessages(finalMsgs);
+            if (!isTemp) {
+              void commitMessagesAndMaybeTitle(chatId, finalMsgs, projId);
+            }
+          },
+          onError: (err) => {
+            if (requestIdRef.current !== reqId) return;
+            stopTimer();
+            abortRef.current = null;
+            setGenerating(false);
+            setLiveSteps([]);
+            const finalMsgs: ChatMessageItem[] = [
+              ...withUser,
+              {
+                role: "assistant",
+                text: `⚠️ ${err.message || "Could not reach CoreX AI."}`,
+              },
+            ];
+            setMessages(finalMsgs);
+          },
+        }
+      );
+
+      abortRef.current = handle.abort;
+    },
+    [messages, token, user, commitMessagesAndMaybeTitle]
+  );
+
+  const regenerateLastResponse = useCallback(async () => {
+    if (generating || messages.length === 0) return;
+    const lastUserIdx = [...messages]
+      .reverse()
+      .findIndex((m) => m.role === "user");
+    if (lastUserIdx < 0) return;
+    const actualIdx = messages.length - 1 - lastUserIdx;
+    const userMsg = messages[actualIdx];
+    const baseMsgs = messages.slice(0, actualIdx + 1);
+    await sendMessage(userMsg.text, baseMsgs);
+  }, [generating, messages, sendMessage]);
+
+  return (
+    <WorkspaceContext.Provider
+      value={{
+        chats,
+        projects,
+        activeChatId,
+        activeProjectId,
+        temporaryMode,
+        setTemporaryMode,
+        pendingDraft,
+        setPendingDraft,
+        messages,
+        generating,
+        liveSteps,
+        thinkingElapsedMs,
+        loadingWorkspace,
+        refreshWorkspace,
+        selectChat,
+        startNewChat,
+        openProject,
+        createProject,
+        deleteProject,
+        sendMessage: (t: string) => sendMessage(t),
+        stopGeneration,
+        regenerateLastResponse,
+      }}
+    >
+      {children}
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspace() {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) {
+    throw new Error("useWorkspace must be used inside WorkspaceProvider");
+  }
+  return ctx;
+}
