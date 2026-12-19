@@ -51,7 +51,7 @@ export default function UserProfileMenuModal({
   const handleLogout = () => {
     Alert.alert(
       "Confirm Logout",
-      "Are you sure you want to sign out of CoreX AI? Your saved chats and account data will remain safe in the cloud.",
+      "Are you sure you want to sign out of AlbaByte? Your saved chats and account data will remain safe in the cloud.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -95,7 +95,7 @@ export default function UserProfileMenuModal({
                 </View>
                 <View style={styles.userInfo}>
                   <Text numberOfLines={1} style={[styles.userName, { color: palette.text }]}>
-                    {user?.full_name || "CoreX User"}
+                    {user?.full_name || "AlbaByte User"}
                   </Text>
                   <Text numberOfLines={1} style={[styles.userEmail, { color: palette.textSecondary }]}>
                     {user?.email || ""}
@@ -137,7 +137,7 @@ export default function UserProfileMenuModal({
                     <Settings size={18} color={palette.accentSecondary} />
                   </View>
                   <View style={styles.itemTextWrap}>
-                    <Text style={[styles.itemTitle, { color: palette.text }]}>CoreX Settings</Text>
+                    <Text style={[styles.itemTitle, { color: palette.text }]}>AlbaByte Settings</Text>
                     <Text style={[styles.itemSub, { color: palette.textMuted }]}>Appearance, audio, privacy & shortcuts</Text>
                   </View>
                   <ChevronRight size={16} color={palette.textMuted} />

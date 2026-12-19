@@ -27,8 +27,8 @@ type FAQ = {
 
 const FAQS: FAQ[] = [
   {
-    q: "How does CoreX AI differ from regular chatbots?",
-    a: "CoreX AI connects deeply into your project workspaces, files, and multi-turn conversational context with advanced tool integrations and accurate mathematical calculations.",
+    q: "How does AlbaByte differ from regular chatbots?",
+    a: "AlbaByte connects deeply into your project workspaces, files, and multi-turn conversational context with advanced tool integrations and accurate mathematical calculations.",
   },
   {
     q: "What is Temporary Chat?",
@@ -40,7 +40,7 @@ const FAQS: FAQ[] = [
   },
   {
     q: "How do external keyboard shortcuts work?",
-    a: "CoreX AI natively supports external keyboards on tablets and Android devices. You can view and customize shortcuts in CoreX Settings.",
+    a: "AlbaByte natively supports external keyboards on tablets and Android devices. You can view and customize shortcuts in AlbaByte Settings.",
   },
 ];
 
@@ -54,7 +54,7 @@ export default function HelpCenterScreen() {
   };
 
   const handleEmailSupport = () => {
-    Linking.openURL("mailto:support@corex-ai.app?subject=CoreX%20AI%20Support%20Inquiry").catch(() => {});
+    Linking.openURL("mailto:support@corex-ai.app?subject=AlbaByte%20Support%20Inquiry").catch(() => {});
   };
 
   return (

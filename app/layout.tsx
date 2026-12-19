@@ -14,13 +14,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CoreX AI — Intelligent AI Assistant",
+  title: "AlbaByte — Intelligent AI Assistant",
   description: "Your all-in-one AI assistant for study, coding, business, research, and creation.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "CoreX AI",
+    title: "AlbaByte",
   },
 };
 

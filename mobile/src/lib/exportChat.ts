@@ -11,7 +11,7 @@ function sanitizeFileBase(title: string): string {
     title
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "")
-      .slice(0, 42) || "corex_chat"
+      .slice(0, 42) || "albabyte_chat"
   );
 }
 
@@ -63,10 +63,10 @@ function markdownToSimpleHtml(md: string): string {
 }
 
 function buildMarkdownText(title: string, messages: ChatMessageItem[]): string {
-  const header = `# ${title}\n_Exported from CoreX AI • ${new Date().toLocaleString()}_\n\n---\n\n`;
+  const header = `# ${title}\n_Exported from AlbaByte • ${new Date().toLocaleString()}_\n\n---\n\n`;
   const body = messages
     .map((m) => {
-      const speaker = m.role === "user" ? "### You" : "### CoreX AI";
+      const speaker = m.role === "user" ? "### You" : "### AlbaByte";
       return `${speaker}\n\n${m.text}\n`;
     })
     .join("\n---\n\n");
@@ -74,10 +74,10 @@ function buildMarkdownText(title: string, messages: ChatMessageItem[]): string {
 }
 
 function buildPlainText(title: string, messages: ChatMessageItem[]): string {
-  const header = `${title}\nExported from CoreX AI • ${new Date().toLocaleString()}\n${"=".repeat(48)}\n\n`;
+  const header = `${title}\nExported from AlbaByte • ${new Date().toLocaleString()}\n${"=".repeat(48)}\n\n`;
   const body = messages
     .map((m) => {
-      const speaker = m.role === "user" ? "YOU" : "COREX AI";
+      const speaker = m.role === "user" ? "YOU" : "ALBABYTE";
       return `[${speaker}]\n${m.text}\n`;
     })
     .join(`\n${"-".repeat(40)}\n\n`);
@@ -107,7 +107,7 @@ export async function exportChatFile(params: {
         const isUser = m.role === "user";
         return `
           <div class="msg ${isUser ? "user" : "ai"}">
-            <div class="role">${isUser ? "You" : "CoreX AI"}</div>
+            <div class="role">${isUser ? "You" : "AlbaByte"}</div>
             <div class="content">${markdownToSimpleHtml(m.text)}</div>
           </div>
         `;
@@ -138,7 +138,7 @@ export async function exportChatFile(params: {
         </head>
         <body>
           <h1>${escapeHtml(title)}</h1>
-          <div class="sub">Exported from CoreX AI • ${escapeHtml(new Date().toLocaleString())}</div>
+          <div class="sub">Exported from AlbaByte • ${escapeHtml(new Date().toLocaleString())}</div>
           ${htmlBody}
         </body>
       </html>

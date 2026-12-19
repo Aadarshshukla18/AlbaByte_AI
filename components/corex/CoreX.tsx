@@ -2792,8 +2792,8 @@ useEffect(() => {
               className="group p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer mb-1 flex items-center justify-center"
             >
               <img
-                src="/corex-logo.jpg"
-                alt="CoreX"
+                src="/albabyte-logo.jpg"
+                alt="AlbaByte"
                 className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40 group-hover:hidden"
               />
               <PanelLeft className="h-5 w-5 text-slate-200 hidden group-hover:block" />
@@ -2883,12 +2883,12 @@ useEffect(() => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/corex-logo.jpg"
-                  alt="CoreX"
+                  src="/albabyte-logo.jpg"
+                  alt="AlbaByte"
                   className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40"
                 />
                 <div>
-                  <div className="text-sm font-bold text-white tracking-wide">CoreX AI</div>
+                  <div className="text-sm font-bold text-white tracking-wide">AlbaByte</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -3593,8 +3593,8 @@ useEffect(() => {
             <button
               type="button"
               onClick={onClose}
-              title="Close CoreX AI"
-              aria-label="Close CoreX AI"
+              title="Close AlbaByte"
+              aria-label="Close AlbaByte"
               className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
                 isLight
                   ? "bg-white/95 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400 shadow-sm"
@@ -4549,7 +4549,7 @@ useEffect(() => {
                 handleSend();
               }
             }}
-            placeholder="Ask CoreX"
+            placeholder="Ask AlbaByte"
             className={`flex-1 min-w-0 min-h-[40px] bg-transparent px-1.5 py-2 text-sm outline-none resize-none max-h-36 overflow-y-auto leading-6 ${
               isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
             }`}
@@ -4731,7 +4731,7 @@ useEffect(() => {
                     onClick={() => setActiveAdminModal(null)}
                     className="text-cyan-300 hover:text-cyan-200 font-medium"
                   >
-                    + Create a new CoreX AI account
+                    + Create a new AlbaByte account
                   </Link>
                 </div>
               </div>
@@ -4856,7 +4856,7 @@ useEffect(() => {
                   }}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 font-semibold text-white hover:opacity-95 cursor-pointer"
                 >
-                  Ask CoreX for Help
+                  Ask AlbaByte for Help
                 </button>
               </div>
             )}

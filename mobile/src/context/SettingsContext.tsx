@@ -26,7 +26,7 @@ export const ACCENT_PRESETS: Record<
   }
 > = {
   "violet-cyan": {
-    label: "CoreX Classic",
+    label: "AlbaByte Classic",
     primary: "#8b5cf6",
     secondary: "#06b6d4",
     gradient: ["#7c3aed", "#06b6d4"],

@@ -112,7 +112,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const title = String(body.title || "CoreX AI Conversation").trim().slice(0, 140);
+  const title = String(body.title || "AlbaByte Conversation").trim().slice(0, 140);
   const rawMsgs: ExportMsg[] = Array.isArray(body.messages) ? body.messages : [];
   if (rawMsgs.length === 0) {
     return Response.json({ error: "No messages to export" }, { status: 400 });
@@ -128,7 +128,7 @@ export async function POST(req: Request) {
       spacing: { after: 240 },
       children: [
         new TextRun({
-          text: `Exported from CoreX AI • ${new Date().toLocaleString()}`,
+          text: `Exported from AlbaByte • ${new Date().toLocaleString()}`,
           italics: true,
           color: "64748B",
           size: 20,
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
   ];
 
   for (const msg of rawMsgs) {
-    const speaker = msg.role === "user" ? "You" : "CoreX AI";
+    const speaker = msg.role === "user" ? "You" : "AlbaByte";
     const timeLabel = msg.timestamp
       ? ` • ${new Date(msg.timestamp).toLocaleTimeString()}`
       : "";
@@ -164,7 +164,7 @@ export async function POST(req: Request) {
 
   const buffer = await Packer.toBuffer(doc);
   const safeName =
-    title.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 48) || "corex_chat";
+    title.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 48) || "albabyte_chat";
 
   return new Response(new Uint8Array(buffer), {
     status: 200,

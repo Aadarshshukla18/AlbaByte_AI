@@ -46,10 +46,10 @@ export function createModel(modelName: string = MODEL_CANDIDATES[0]) {
 }
 
 const SYSTEM_PROMPT = `
-You are CoreX AI.
+You are AlbaByte.
 
 You are an intelligent AI assistant with CRM capabilities.
-You are CoreX AI CRM Assistant.
+You are AlbaByte AI CRM Assistant.
 You have access to CRM tools.
 
 GENERAL RULES:

@@ -102,10 +102,10 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
             <View style={styles.header}>
               <View style={styles.brandRow}>
                 <Image
-                  source={require("../../assets/corex-logo.jpg")}
+                  source={require("../../assets/albabyte-logo.jpg")}
                   style={styles.logo}
                 />
-                <Text style={styles.brandName}>CoreX AI</Text>
+                <Text style={styles.brandName}>AlbaByte</Text>
               </View>
               <View style={styles.versionBadge}>
                 <Text style={styles.versionText}>V2.0</Text>

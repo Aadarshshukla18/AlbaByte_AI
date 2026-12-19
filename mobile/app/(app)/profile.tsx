@@ -64,7 +64,7 @@ export default function ProfileScreen() {
             <Text style={styles.bigAvatarText}>{initialLetter}</Text>
           </View>
           <Text style={[styles.userDisplayName, { color: palette.text }]}>
-            {user?.full_name || "CoreX User"}
+            {user?.full_name || "AlbaByte User"}
           </Text>
           <Text style={[styles.userDisplayEmail, { color: palette.textSecondary }]}>
             {user?.email || ""}

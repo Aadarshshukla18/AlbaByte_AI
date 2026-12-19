@@ -510,7 +510,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               ...withUser,
               {
                 role: "assistant",
-                text: `⚠️ ${err.message || "Could not reach CoreX AI."}`,
+                text: `⚠️ ${err.message || "Could not reach AlbaByte."}`,
               },
             ];
             setMessages(finalMsgs);

@@ -1,6 +1,6 @@
 {
-  "name": "CoreX AI",
-  "short_name": "CoreX AI",
+  "name": "AlbaByte",
+  "short_name": "AlbaByte",
   "description": "Your all-in-one AI assistant for study, coding, business, research, and creation.",
   "start_url": "/dashboard",
   "display": "standalone",

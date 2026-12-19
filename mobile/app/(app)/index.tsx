@@ -304,7 +304,7 @@ export default function WorkspaceScreen() {
   const formattedElapsed = `${(thinkingElapsedMs / 1000).toFixed(1)}s`;
   const chatTitle = temporaryMode
     ? "Temporary Chat"
-    : activeChat?.title || "CoreX AI";
+    : activeChat?.title || "AlbaByte";
 
   return (
     <SafeAreaView
@@ -362,7 +362,7 @@ export default function WorkspaceScreen() {
             </View>
           ) : (
             <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.text }]}>
-              {activeChat?.title || "CoreX AI"}
+              {activeChat?.title || "AlbaByte"}
             </Text>
           )}
         </View>
@@ -598,7 +598,7 @@ export default function WorkspaceScreen() {
                         color={palette.accentSecondary}
                       />
                       <Text style={styles.thinkingTitle}>
-                        CoreX is thinking...
+                        AlbaByte is thinking...
                       </Text>
                     </View>
                     <Text style={styles.thinkingTimer}>{formattedElapsed}</Text>
@@ -683,8 +683,8 @@ export default function WorkspaceScreen() {
               recording
                 ? "Listening... tap mic to finish"
                 : temporaryMode
-                ? "Ask CoreX (temporary)..."
-                : "Ask CoreX..."
+                ? "Ask AlbaByte (temporary)..."
+                : "Ask AlbaByte..."
             }
             placeholderTextColor={palette.textMuted}
             multiline

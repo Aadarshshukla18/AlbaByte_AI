@@ -79,7 +79,7 @@ export default function SignupScreen() {
             <Text style={styles.backText}>Back to Sign In</Text>
           </TouchableOpacity>
 
-          <Text style={styles.title}>Create your CoreX Account</Text>
+          <Text style={styles.title}>Create your AlbaByte Account</Text>
           <Text style={styles.subtitle}>
             Your chats, projects, and prompt library sync across mobile and web.
           </Text>

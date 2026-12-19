@@ -51,7 +51,7 @@ export default async function SharedChatPage({
         <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#0d1424] p-6 text-center space-y-3">
           <h1 className="text-xl font-bold text-white">Link Unavailable</h1>
           <p className="text-sm text-slate-400">
-            This shared CoreX AI conversation does not exist, has been revoked,
+            This shared AlbaByte conversation does not exist, has been revoked,
             or has expired.
           </p>
         </div>
@@ -67,7 +67,7 @@ export default async function SharedChatPage({
         <header className="rounded-2xl border border-white/10 bg-[#0d1424] p-5 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-wider text-cyan-400 font-semibold">
-              CoreX AI • Shared Conversation
+              AlbaByte • Shared Conversation
             </p>
             <h1 className="text-xl font-bold text-white mt-1">{share.title}</h1>
             <p className="text-xs text-slate-400 mt-1">
@@ -79,7 +79,7 @@ export default async function SharedChatPage({
             href="/dashboard"
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-xs font-semibold shrink-0"
           >
-            Open CoreX AI
+            Open AlbaByte
           </a>
         </header>
 
@@ -94,7 +94,7 @@ export default async function SharedChatPage({
               }`}
             >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                {m.role === "user" ? "User" : "CoreX AI"}
+                {m.role === "user" ? "User" : "AlbaByte"}
               </div>
               <div className="text-sm leading-relaxed text-slate-100 whitespace-pre-wrap">
                 {m.text}

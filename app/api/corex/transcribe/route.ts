@@ -45,7 +45,7 @@ export async function POST(req: Request) {
                   },
                 },
                 {
-                  text: "Transcribe the spoken audio word-for-word with high accuracy. The speaker may speak Indian English, Hindi, or Hinglish. Write Hindi/Hinglish naturally in Roman script while keeping English/CRM words in proper English spelling. Pay special attention to greetings and domain terms: 'Hi CoreX' (never 'high Corex'), 'CoreX', 'CoreBase', 'leads', 'tasks', 'invoices', 'HRMS', 'GST', 'follow-ups', 'attendance', 'WhatsApp', 'email', 'meeting'. Fix obvious phonetic homophones using context. Return ONLY the clean transcribed text with proper punctuation, no quotes or extra commentary. If no speech is audible, return an empty string.",
+                  text: "Transcribe the spoken audio word-for-word with high accuracy. The speaker may speak Indian English, Hindi, or Hinglish. Write Hindi/Hinglish naturally in Roman script while keeping English/CRM words in proper English spelling. Pay special attention to greetings and domain terms: 'Hi AlbaByte', 'AlbaByte', 'CoreBase', 'leads', 'tasks', 'invoices', 'HRMS', 'GST', 'follow-ups', 'attendance', 'WhatsApp', 'email', 'meeting'. Fix obvious phonetic homophones using context. Return ONLY the clean transcribed text with proper punctuation, no quotes or extra commentary. If no speech is audible, return an empty string.",
                 },
               ],
             },

@@ -76,11 +76,11 @@ export default function LoginScreen() {
               style={styles.logoRing}
             >
               <Image
-                source={require("../../assets/corex-logo.jpg")}
+                source={require("../../assets/albabyte-logo.jpg")}
                 style={styles.logo}
               />
             </LinearGradient>
-            <Text style={styles.title}>Welcome back to CoreX AI</Text>
+            <Text style={styles.title}>Welcome back to AlbaByte</Text>
             <Text style={styles.subtitle}>
               Sign in with your email or mobile number to sync your chats and projects.
             </Text>
@@ -162,7 +162,7 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             <View style={styles.footerRow}>
-              <Text style={styles.footerText}>New to CoreX AI? </Text>
+              <Text style={styles.footerText}>New to AlbaByte? </Text>
               <Link href="/(auth)/signup" asChild>
                 <TouchableOpacity>
                   <Text style={styles.linkText}>Create an account</Text>

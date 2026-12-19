@@ -85,8 +85,8 @@ export default function ResetPasswordPage() {
         <div className="flex items-center gap-3.5 mb-6">
           <div className="cx-logo-ring shrink-0">
             <img
-              src="/corex-logo.jpg"
-              alt="CoreX AI logo"
+              src="/albabyte-logo.jpg"
+              alt="AlbaByte logo"
               className="w-12 h-12 rounded-full object-cover"
             />
           </div>
@@ -96,7 +96,7 @@ export default function ResetPasswordPage() {
                 Set new password
               </h1>
               <span className="shrink-0 whitespace-nowrap text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-gradient-to-r from-violet-500/25 to-cyan-500/25 text-cyan-200 border border-cyan-400/30">
-                CoreX AI
+                AlbaByte
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1 leading-snug">
@@ -130,7 +130,7 @@ export default function ResetPasswordPage() {
               onClick={() => router.push("/dashboard")}
               className="cx-shimmer w-full h-12 flex items-center justify-center gap-2 bg-gradient-to-r from-violet-600 to-cyan-500 hover:opacity-95 text-white text-sm font-semibold rounded-xl transition-opacity cursor-pointer"
             >
-              Continue to CoreX AI
+              Continue to AlbaByte
             </button>
           </div>
         ) : !hasSession ? (

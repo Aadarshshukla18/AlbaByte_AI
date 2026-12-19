@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "CoreX AI",
-    "slug": "corex-ai",
-    "scheme": "corex",
+    "name": "AlbaByte",
+    "slug": "albabyte",
+    "scheme": "albabyte",
     "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -13,10 +13,10 @@
       "supportsTablet": true,
       "backgroundColor": "#060a14",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "CoreX AI uses the microphone for voice input and speech-to-text.",
-        "NSSpeechRecognitionUsageDescription": "CoreX AI uses speech recognition for voice commands.",
-        "NSCameraUsageDescription": "CoreX AI uses the camera to capture documents and images for analysis.",
-        "NSPhotoLibraryUsageDescription": "CoreX AI accesses your photos so you can attach images to chats and projects."
+        "NSMicrophoneUsageDescription": "AlbaByte uses the microphone for voice input and speech-to-text.",
+        "NSSpeechRecognitionUsageDescription": "AlbaByte uses speech recognition for voice commands.",
+        "NSCameraUsageDescription": "AlbaByte uses the camera to capture documents and images for analysis.",
+        "NSPhotoLibraryUsageDescription": "AlbaByte accesses your photos so you can attach images to chats and projects."
       }
     },
     "android": {
@@ -56,7 +56,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "CoreX AI uses the microphone for voice input and speech-to-text."
+          "microphonePermission": "AlbaByte uses the microphone for voice input and speech-to-text."
         }
       ],
       "expo-asset"

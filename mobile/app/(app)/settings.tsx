@@ -92,7 +92,7 @@ export default function SettingsScreen() {
     }
     setTestingSpeech(true);
     speakAssistantReply({
-      text: "Hello! CoreX AI voice playback is active and ready.",
+      text: "Hello! AlbaByte voice playback is active and ready.",
       language: settings.voiceLanguage,
       voice: settings.ttsVoiceId,
       rate: settings.ttsRate,
@@ -110,14 +110,14 @@ export default function SettingsScreen() {
         chats,
         projects,
       };
-      const dest = `${FileSystem.cacheDirectory}corex_account_export.json`;
+      const dest = `${FileSystem.cacheDirectory}albabyte_account_export.json`;
       await FileSystem.writeAsStringAsync(dest, JSON.stringify(payload, null, 2), {
         encoding: FileSystem.EncodingType.UTF8,
       });
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(dest, {
           mimeType: "application/json",
-          dialogTitle: "Export CoreX AI Data",
+          dialogTitle: "Export AlbaByte Data",
         });
       }
     } catch (e: any) {
@@ -128,7 +128,7 @@ export default function SettingsScreen() {
   const handleAccountDeletionRequest = () => {
     Alert.alert(
       "Request Account Deletion",
-      "This will open a deletion request for your CoreX AI account and sign you out of this device.",
+      "This will open a deletion request for your AlbaByte account and sign you out of this device.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -136,10 +136,10 @@ export default function SettingsScreen() {
           style: "destructive",
           onPress: async () => {
             const subject = encodeURIComponent(
-              `CoreX AI Account Deletion Request (${user?.email || ""})`
+              `AlbaByte Account Deletion Request (${user?.email || ""})`
             );
             const body = encodeURIComponent(
-              `Please delete my CoreX AI account and associated data.\nUser ID: ${user?.id || ""}\nEmail: ${user?.email || ""}`
+              `Please delete my AlbaByte account and associated data.\nUser ID: ${user?.id || ""}\nEmail: ${user?.email || ""}`
             );
             await Linking.openURL(
               `mailto:support@corex-ai.app?subject=${subject}&body=${body}`
@@ -168,7 +168,7 @@ export default function SettingsScreen() {
           <ArrowLeft size={18} color={palette.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: palette.text }]}>
-          CoreX Settings
+          AlbaByte Settings
         </Text>
         <View style={{ width: 36 }} />
       </View>
