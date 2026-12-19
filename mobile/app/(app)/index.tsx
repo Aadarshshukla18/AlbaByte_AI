@@ -17,14 +17,11 @@ import * as Clipboard from "expo-clipboard";
 import {
   PanelLeft,
   Plus,
-  FolderOpen,
-  Sparkles,
   Send,
   Square,
   Copy,
   Check,
   RotateCcw,
-  FileText,
   CheckCircle2,
   Share2,
   EyeOff,
@@ -33,6 +30,9 @@ import {
   Mic,
   Volume2,
   VolumeX,
+  Sparkles,
+  Paperclip,
+  X as CloseIcon,
 } from "lucide-react-native";
 import { COREX_DARK } from "../../src/theme/colors";
 import { useAuth } from "../../src/context/AuthContext";
@@ -51,13 +51,8 @@ import CoreXSidebar from "../../src/components/CoreXSidebar";
 import MarkdownText from "../../src/components/MarkdownText";
 import ChatActionsModal from "../../src/components/ChatActionsModal";
 import FeedbackModal from "../../src/components/FeedbackModal";
-
-const QUICK_PROMPTS = [
-  "Summarize my recent work",
-  "Write a clean TypeScript helper",
-  "Solve a step-by-step math problem",
-  "Draft a professional email",
-];
+import HomeGreeting from "../../src/components/HomeGreeting";
+import AttachmentModal, { PickedAttachment } from "../../src/components/AttachmentModal";
 
 export default function WorkspaceScreen() {
   const { user, token, loading: authLoading } = useAuth();
@@ -84,6 +79,9 @@ export default function WorkspaceScreen() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [attachmentModalOpen, setAttachmentModalOpen] = useState(false);
+  const [selectedAttachment, setSelectedAttachment] = useState<PickedAttachment | null>(null);
+
   const [selectedShareMessages, setSelectedShareMessages] = useState<
     ChatMessageItem[] | null
   >(null);
@@ -175,19 +173,14 @@ export default function WorkspaceScreen() {
   }
 
   const activeChat = chats.find((c) => c.id === activeChatId);
-  const activeProject = activeProjectId
-    ? projects.find((p) => p.id === activeProjectId)
-    : undefined;
-  const projectChats = activeProject
-    ? chats.filter(
-        (c) =>
-          !c.archived &&
-          (c.projectId === activeProject.id || c.project === activeProject.name)
-      )
-    : [];
 
   const handleSend = () => {
-    const text = draft.trim();
+    let text = draft.trim();
+    if (selectedAttachment) {
+      const attachmentNote = `[Attached File: ${selectedAttachment.name}]`;
+      text = text ? `${text}\n\n${attachmentNote}` : attachmentNote;
+      setSelectedAttachment(null);
+    }
     if (!text || generating) return;
     setDraft("");
     void sendMessage(text);
@@ -333,6 +326,12 @@ export default function WorkspaceScreen() {
         selectedMessages={selectedShareMessages}
       />
 
+      <AttachmentModal
+        visible={attachmentModalOpen}
+        onClose={() => setAttachmentModalOpen(false)}
+        onSelectAttachment={(att) => setSelectedAttachment(att)}
+      />
+
       <FeedbackModal
         visible={feedbackModalState.visible}
         initialRating={feedbackModalState.rating}
@@ -345,11 +344,11 @@ export default function WorkspaceScreen() {
         onRemove={() => void handleRemoveFeedback()}
       />
 
-      {/* Top Bar */}
-      <View style={styles.topBar}>
+      {/* Top Navigation: Sidebar Toggle (Left) | CoreX AI branding (Center) | Temporary Chat eye icon + New Chat (+) icon (Right) */}
+      <View style={[styles.topBar, { borderBottomColor: palette.border }]}>
         <TouchableOpacity
           onPress={() => setSidebarOpen(true)}
-          style={styles.iconBtn}
+          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
           accessibilityLabel="Open sidebar"
         >
           <PanelLeft size={18} color={COREX_DARK.text} />
@@ -361,25 +360,20 @@ export default function WorkspaceScreen() {
               <EyeOff size={12} color="#fcd34d" />
               <Text style={styles.tempPillText}>Temporary</Text>
             </View>
-          ) : activeProject ? (
-            <View style={styles.projectPill}>
-              <FolderOpen size={13} color={COREX_DARK.accentSecondary} />
-              <Text numberOfLines={1} style={styles.projectPillText}>
-                {activeProject.name}
-              </Text>
-            </View>
           ) : (
-            <Text numberOfLines={1} style={styles.headerTitle}>
+            <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.text }]}>
               {activeChat?.title || "CoreX AI"}
             </Text>
           )}
         </View>
 
         <View style={styles.rightBtns}>
+          {/* Strict requirement: Preserve existing Temporary Chat eye icon & behavior untouched */}
           <TouchableOpacity
             onPress={() => setTemporaryMode(!temporaryMode)}
             style={[
               styles.iconBtn,
+              { backgroundColor: palette.surface, borderColor: palette.border },
               temporaryMode && styles.iconBtnTempActive,
             ]}
             accessibilityLabel="Toggle Temporary Chat"
@@ -389,21 +383,24 @@ export default function WorkspaceScreen() {
               color={temporaryMode ? "#fcd34d" : COREX_DARK.textSecondary}
             />
           </TouchableOpacity>
+
           {messages.length > 0 && (
             <TouchableOpacity
               onPress={() => {
                 setSelectedShareMessages(null);
                 setActionsOpen(true);
               }}
-              style={styles.iconBtn}
+              style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
               accessibilityLabel="Share or Export Chat"
             >
               <Share2 size={16} color={COREX_DARK.text} />
             </TouchableOpacity>
           )}
+
+          {/* New Chat (+) icon with consistent sizing and border */}
           <TouchableOpacity
             onPress={() => startNewChat(activeProjectId)}
-            style={styles.iconBtn}
+            style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
             accessibilityLabel="New Chat"
           >
             <Plus size={18} color={COREX_DARK.text} />
@@ -411,6 +408,7 @@ export default function WorkspaceScreen() {
         </View>
       </View>
 
+      {/* Strict requirement: Preserve existing Temporary Chat top banner */}
       {temporaryMode && (
         <View style={styles.tempBanner}>
           <EyeOff size={14} color="#fcd34d" />
@@ -597,7 +595,7 @@ export default function WorkspaceScreen() {
                     <View style={styles.thinkingLeft}>
                       <ActivityIndicator
                         size="small"
-                        color={COREX_DARK.accentSecondary}
+                        color={palette.accentSecondary}
                       />
                       <Text style={styles.thinkingTitle}>
                         CoreX is thinking...
@@ -618,7 +616,7 @@ export default function WorkspaceScreen() {
                           ) : (
                             <Sparkles
                               size={13}
-                              color={COREX_DARK.accentSecondary}
+                              color={palette.accentSecondary}
                             />
                           )}
                           <Text numberOfLines={1} style={styles.stepText}>
@@ -636,90 +634,65 @@ export default function WorkspaceScreen() {
                 </View>
               )}
             </View>
-          ) : activeProject ? (
-            <View style={styles.welcomeCard}>
-              <View style={styles.badgePill}>
-                <FolderOpen size={13} color={COREX_DARK.accentSecondary} />
-                <Text style={styles.badgeText}>Project Workspace</Text>
-              </View>
-              <Text style={styles.welcomeHeading}>{activeProject.name}</Text>
-              <Text style={styles.welcomeSub}>
-                {projectChats.length} conversation(s) •{" "}
-                {activeProject.files?.length || 0} file(s)
-              </Text>
-
-              {(activeProject.files?.length || 0) > 0 && (
-                <View style={styles.filesRow}>
-                  {activeProject.files.slice(0, 4).map((f) => (
-                    <View key={f.id} style={styles.fileChip}>
-                      <FileText size={12} color={COREX_DARK.accentSecondary} />
-                      <Text numberOfLines={1} style={styles.fileChipText}>
-                        {f.name}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {projectChats.slice(0, 6).map((c) => (
-                <TouchableOpacity
-                  key={c.id}
-                  onPress={() => selectChat(c.id)}
-                  style={styles.projChatRow}
-                >
-                  <Text numberOfLines={1} style={styles.projChatTitle}>
-                    {c.title}
-                  </Text>
-                  <Text style={styles.projChatMeta}>
-                    {c.messages?.length || 0} msgs
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
           ) : (
-            <View style={styles.welcomeCard}>
-              <View style={styles.badgePill}>
-                <Sparkles size={13} color={COREX_DARK.accentSecondary} />
-                <Text style={styles.badgeText}>
-                  {temporaryMode
-                    ? "Temporary Chat"
-                    : `Welcome, ${user?.full_name?.split(" ")[0] || "Creator"}`}
-                </Text>
-              </View>
-              <Text style={styles.welcomeHeading}>
-                {temporaryMode
-                  ? "Private Temporary Session"
-                  : "How can CoreX help you today?"}
-              </Text>
-              <Text style={styles.welcomeSub}>
-                {temporaryMode
-                  ? "Messages here won't be saved to your history or used as persistent memory."
-                  : `Synced ${chats.length} chat(s) & ${projects.length} project(s). Ask anything or pick a quick prompt below.`}
-              </Text>
-              {!temporaryMode && (
-                <View style={styles.quickGrid}>
-                  {QUICK_PROMPTS.map((q) => (
-                    <TouchableOpacity
-                      key={q}
-                      onPress={() => void sendMessage(q)}
-                      style={styles.quickChip}
-                    >
-                      <Text style={styles.quickChipText}>{q}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            </View>
+            /* Requirement 1: Replace Homepage Welcome Dashboard with Time-Based Greeting System */
+            <HomeGreeting />
           )}
         </ScrollView>
 
-        {/* Native Composer */}
+        {/* Attachment Pill Preview if chosen */}
+        {selectedAttachment && (
+          <View style={[styles.attachmentPreviewBar, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+            <Paperclip size={14} color={palette.accentSecondary} />
+            <Text numberOfLines={1} style={[styles.attachmentPreviewText, { color: palette.text }]}>
+              {selectedAttachment.name}
+            </Text>
+            <TouchableOpacity onPress={() => setSelectedAttachment(null)} style={styles.removeAttachmentBtn}>
+              <CloseIcon size={14} color={palette.textMuted} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Requirement 2: Redesigned Chat Input Toolbar
+            Left to right:
+            1. Plus (+) attachment button
+            2. Text input field – "Ask CoreX..."
+            3. Microphone button
+            4. Send button
+        */}
         <View
           style={[
             styles.composerBar,
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
+          {/* 1. Plus (+) Attachment Button */}
+          <TouchableOpacity
+            onPress={() => setAttachmentModalOpen(true)}
+            style={[styles.plusAttachmentBtn, { backgroundColor: palette.surfaceElevated }]}
+            accessibilityLabel="Add attachment"
+          >
+            <Plus size={18} color={palette.textSecondary} />
+          </TouchableOpacity>
+
+          {/* 2. Text Input Field */}
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={
+              recording
+                ? "Listening... tap mic to finish"
+                : temporaryMode
+                ? "Ask CoreX (temporary)..."
+                : "Ask CoreX..."
+            }
+            placeholderTextColor={palette.textMuted}
+            multiline
+            editable={!generating}
+            style={[styles.composerInput, { color: palette.text }]}
+          />
+
+          {/* 3. Microphone Button immediately before Send button */}
           <TouchableOpacity
             onPress={() => void handleToggleMic()}
             disabled={generating || transcribing}
@@ -739,21 +712,7 @@ export default function WorkspaceScreen() {
             )}
           </TouchableOpacity>
 
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={
-              recording
-                ? "Listening... tap mic to transcribe"
-                : temporaryMode
-                ? "Ask CoreX (temporary)..."
-                : "Ask CoreX..."
-            }
-            placeholderTextColor={palette.textMuted}
-            multiline
-            editable={!generating}
-            style={[styles.composerInput, { color: palette.text }]}
-          />
+          {/* 4. Send Button */}
           {generating ? (
             <TouchableOpacity
               onPress={stopGeneration}
@@ -766,11 +725,11 @@ export default function WorkspaceScreen() {
           ) : (
             <TouchableOpacity
               onPress={handleSend}
-              disabled={!draft.trim()}
+              disabled={!draft.trim() && !selectedAttachment}
               activeOpacity={0.85}
               style={[
                 styles.sendWrap,
-                !draft.trim() && styles.sendWrapDisabled,
+                !draft.trim() && !selectedAttachment && styles.sendWrapDisabled,
               ]}
               accessibilityLabel="Send message"
             >
@@ -817,19 +776,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(252, 211, 77, 0.12)",
   },
   centerBadge: { flex: 1, alignItems: "center", paddingHorizontal: 8 },
-  headerTitle: { fontSize: 14, fontWeight: "600", color: COREX_DARK.text },
-  projectPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(139, 92, 246, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(139, 92, 246, 0.35)",
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  projectPillText: { fontSize: 12, fontWeight: "600", color: "#e9d5ff" },
+  headerTitle: { fontSize: 15, fontWeight: "700", color: COREX_DARK.text, letterSpacing: -0.3 },
   tempPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -860,73 +807,9 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(252, 211, 77, 0.2)",
   },
   tempExitText: { fontSize: 11.5, fontWeight: "700", color: "#fcd34d" },
-  rightBtns: { flexDirection: "row", gap: 6 },
+  rightBtns: { flexDirection: "row", gap: 8, alignItems: "center" },
   bodyContent: { flexGrow: 1, padding: 14, justifyContent: "center" },
   bodyContentTop: { justifyContent: "flex-start", paddingBottom: 22 },
-  welcomeCard: {
-    backgroundColor: COREX_DARK.surface,
-    borderWidth: 1,
-    borderColor: COREX_DARK.border,
-    borderRadius: 22,
-    padding: 20,
-    gap: 10,
-  },
-  badgePill: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(6, 182, 212, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.3)",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  badgeText: { fontSize: 11, fontWeight: "600", color: "#67e8f9" },
-  welcomeHeading: { fontSize: 20, fontWeight: "700", color: COREX_DARK.text },
-  welcomeSub: {
-    fontSize: 13,
-    color: COREX_DARK.textSecondary,
-    lineHeight: 19,
-  },
-  quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
-  quickChip: {
-    backgroundColor: COREX_DARK.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COREX_DARK.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  quickChipText: { fontSize: 12.5, color: COREX_DARK.text, fontWeight: "500" },
-  filesRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  fileChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "rgba(6, 182, 212, 0.1)",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    maxWidth: "48%",
-  },
-  fileChipText: { fontSize: 11.5, color: "#67e8f9" },
-  projChatRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: COREX_DARK.surfaceElevated,
-    borderRadius: 12,
-    padding: 12,
-  },
-  projChatTitle: {
-    flex: 1,
-    fontSize: 13,
-    color: COREX_DARK.text,
-    fontWeight: "500",
-  },
-  projChatMeta: { fontSize: 11, color: COREX_DARK.textMuted, marginLeft: 8 },
   messagesList: { gap: 14 },
   msgWrap: { gap: 4 },
   userMsgWrap: { alignItems: "flex-end" },
@@ -1006,30 +889,57 @@ const styles = StyleSheet.create({
   stepRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   stepText: { flex: 1, fontSize: 12, color: COREX_DARK.textSecondary },
   stepDur: { fontSize: 11, color: COREX_DARK.textMuted },
+  attachmentPreviewBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 14,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  attachmentPreviewText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  removeAttachmentBtn: {
+    padding: 4,
+  },
   composerBar: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
+    alignItems: "center",
+    gap: 6,
     marginHorizontal: 12,
     marginBottom: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
     backgroundColor: COREX_DARK.surface,
     borderWidth: 1,
     borderColor: COREX_DARK.border,
     borderRadius: 24,
   },
+  plusAttachmentBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   composerInput: {
     flex: 1,
-    maxHeight: 120,
+    maxHeight: 110,
     color: COREX_DARK.text,
     fontSize: 14.5,
     paddingVertical: 6,
+    paddingHorizontal: 6,
   },
   micBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1039,14 +949,14 @@ const styles = StyleSheet.create({
   sendWrap: { borderRadius: 14, overflow: "hidden" },
   sendWrapDisabled: { opacity: 0.4 },
   sendBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
   },
   stopBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 14,
     backgroundColor: "#ef4444",
     alignItems: "center",

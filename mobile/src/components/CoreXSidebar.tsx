@@ -20,15 +20,13 @@ import {
   FolderPlus,
   Pin,
   MessageSquare,
-  LogOut,
-  ArrowLeftRight,
   Trash2,
   BookOpen,
-  Settings,
 } from "lucide-react-native";
 import { COREX_DARK } from "../theme/colors";
 import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
+import UserProfileMenuModal from "./UserProfileMenuModal";
 
 type Props = {
   visible: boolean;
@@ -37,7 +35,7 @@ type Props = {
 
 export default function CoreXSidebar({ visible, onClose }: Props) {
   const router = useRouter();
-  const { user, signOut, savedAccounts, switchAccount } = useAuth();
+  const { user } = useAuth();
   const {
     chats,
     projects,
@@ -53,7 +51,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
   const [search, setSearch] = useState("");
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectName, setProjectName] = useState("");
-  const [showAccounts, setShowAccounts] = useState(false);
+  const [profileMenuVisible, setProfileMenuVisible] = useState(false);
 
   const needle = search.trim().toLowerCase();
   const pinnedChats = useMemo(
@@ -91,167 +89,191 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="fade"
-      transparent
-      onRequestClose={onClose}
-    >
-      <View style={styles.overlay}>
-        <SafeAreaView style={styles.drawer} edges={["top", "bottom"]}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.brandRow}>
-              <Image
-                source={require("../../assets/corex-logo.jpg")}
-                style={styles.logo}
-              />
-              <Text style={styles.brandName}>CoreX AI</Text>
-            </View>
-            <View style={styles.versionBadge}>
-              <Text style={styles.versionText}>V2.0</Text>
-            </View>
-          </View>
-
-          {/* New Chat */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              startNewChat(null);
-              onClose();
-            }}
-            style={styles.newChatWrap}
-          >
-            <LinearGradient
-              colors={COREX_DARK.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.newChatBtn}
-            >
-              <Plus size={16} color="#ffffff" />
-              <Text style={styles.newChatText}>New Chat</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-
-          {/* Search */}
-          <View style={styles.searchWrap}>
-            <Search size={14} color={COREX_DARK.textMuted} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search chats & projects..."
-              placeholderTextColor={COREX_DARK.textMuted}
-              style={styles.searchInput}
-            />
-          </View>
-
-          <TouchableOpacity
-            onPress={() => {
-              onClose();
-              router.push("/(app)/prompts");
-            }}
-            style={styles.navLinkRow}
-          >
-            <BookOpen size={15} color={COREX_DARK.accentSecondary} />
-            <Text style={styles.navLinkText}>Prompt Library</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => {
-              onClose();
-              router.push("/(app)/settings");
-            }}
-            style={styles.navLinkRow}
-          >
-            <Settings size={15} color={COREX_DARK.accentPrimary} />
-            <Text style={styles.navLinkText}>CoreX Settings</Text>
-          </TouchableOpacity>
-
-          <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-            {/* Projects Section */}
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionLabel}>Projects</Text>
-              <TouchableOpacity
-                onPress={() => setCreatingProject((p) => !p)}
-                style={styles.newProjBtn}
-              >
-                <FolderPlus size={12} color="#c4b5fd" />
-                <Text style={styles.newProjText}>New Project</Text>
-              </TouchableOpacity>
-            </View>
-
-            {creatingProject && (
-              <View style={styles.createProjBox}>
-                <TextInput
-                  value={projectName}
-                  onChangeText={setProjectName}
-                  placeholder="Project name (e.g. CoreBase)"
-                  placeholderTextColor={COREX_DARK.textMuted}
-                  style={styles.createProjInput}
-                  onSubmitEditing={handleCreateProject}
+    <>
+      <Modal
+        visible={visible}
+        animationType="fade"
+        transparent
+        onRequestClose={onClose}
+      >
+        <View style={styles.overlay}>
+          <SafeAreaView style={styles.drawer} edges={["top", "bottom"]}>
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.brandRow}>
+                <Image
+                  source={require("../../assets/corex-logo.jpg")}
+                  style={styles.logo}
                 />
+                <Text style={styles.brandName}>CoreX AI</Text>
+              </View>
+              <View style={styles.versionBadge}>
+                <Text style={styles.versionText}>V2.0</Text>
+              </View>
+            </View>
+
+            {/* New Chat */}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                startNewChat(null);
+                onClose();
+              }}
+              style={styles.newChatWrap}
+            >
+              <LinearGradient
+                colors={COREX_DARK.gradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.newChatBtn}
+              >
+                <Plus size={16} color="#ffffff" />
+                <Text style={styles.newChatText}>New Chat</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            {/* Search */}
+            <View style={styles.searchWrap}>
+              <Search size={14} color={COREX_DARK.textMuted} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search chats & projects..."
+                placeholderTextColor={COREX_DARK.textMuted}
+                style={styles.searchInput}
+              />
+            </View>
+
+            {/* Prompt Library */}
+            <TouchableOpacity
+              onPress={() => {
+                onClose();
+                router.push("/(app)/prompts");
+              }}
+              style={styles.navLinkRow}
+            >
+              <BookOpen size={15} color={COREX_DARK.accentSecondary} />
+              <Text style={styles.navLinkText}>Prompt Library</Text>
+            </TouchableOpacity>
+
+            {/* Scrollable middle body */}
+            <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+              {/* Projects Section */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>Projects</Text>
                 <TouchableOpacity
-                  onPress={handleCreateProject}
-                  style={styles.createProjSave}
+                  onPress={() => setCreatingProject((p) => !p)}
+                  style={styles.newProjBtn}
                 >
-                  <Text style={styles.createProjSaveText}>Add</Text>
+                  <FolderPlus size={12} color="#c4b5fd" />
+                  <Text style={styles.newProjText}>New Project</Text>
                 </TouchableOpacity>
               </View>
-            )}
 
-            {projects.length === 0 ? (
-              <Text style={styles.emptyHint}>No projects yet</Text>
-            ) : (
-              projects.map((proj) => {
-                const isActive = activeProjectId === proj.id;
-                return (
-                  <View key={proj.id} style={styles.itemRowWrap}>
-                    <TouchableOpacity
-                      onPress={() => {
-                        openProject(proj.id);
-                        onClose();
-                      }}
-                      style={[styles.itemRow, isActive && styles.itemRowActive]}
-                    >
-                      <FolderOpen
-                        size={15}
-                        color={isActive ? "#67e8f9" : "#a78bfa"}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.itemText, isActive && styles.itemTextActive]}
-                      >
-                        {proj.name}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() =>
-                        Alert.alert("Delete Project", `Delete "${proj.name}"?`, [
-                          { text: "Cancel", style: "cancel" },
-                          {
-                            text: "Delete",
-                            style: "destructive",
-                            onPress: () => void deleteProject(proj.id),
-                          },
-                        ])
-                      }
-                      style={styles.deleteIconBtn}
-                    >
-                      <Trash2 size={13} color={COREX_DARK.textMuted} />
-                    </TouchableOpacity>
-                  </View>
-                );
-              })
-            )}
-
-            {/* Pinned Chats */}
-            {pinnedChats.length > 0 && (
-              <>
-                <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-                  <Text style={styles.sectionLabel}>Pinned</Text>
-                  <Text style={styles.countText}>{pinnedChats.length}</Text>
+              {creatingProject && (
+                <View style={styles.createProjBox}>
+                  <TextInput
+                    value={projectName}
+                    onChangeText={setProjectName}
+                    placeholder="Project name (e.g. CoreBase)"
+                    placeholderTextColor={COREX_DARK.textMuted}
+                    style={styles.createProjInput}
+                    onSubmitEditing={handleCreateProject}
+                  />
+                  <TouchableOpacity
+                    onPress={handleCreateProject}
+                    style={styles.createProjSave}
+                  >
+                    <Text style={styles.createProjSaveText}>Add</Text>
+                  </TouchableOpacity>
                 </View>
-                {pinnedChats.map((chat) => {
+              )}
+
+              {projects.length === 0 ? (
+                <Text style={styles.emptyHint}>No projects yet</Text>
+              ) : (
+                projects.map((proj) => {
+                  const isActive = activeProjectId === proj.id;
+                  return (
+                    <View key={proj.id} style={styles.itemRowWrap}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          openProject(proj.id);
+                          onClose();
+                        }}
+                        style={[styles.itemRow, isActive && styles.itemRowActive]}
+                      >
+                        <FolderOpen
+                          size={15}
+                          color={isActive ? "#67e8f9" : "#a78bfa"}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.itemText, isActive && styles.itemTextActive]}
+                        >
+                          {proj.name}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() =>
+                          Alert.alert("Delete Project", `Delete "${proj.name}"?`, [
+                            { text: "Cancel", style: "cancel" },
+                            {
+                              text: "Delete",
+                              style: "destructive",
+                              onPress: () => void deleteProject(proj.id),
+                            },
+                          ])
+                        }
+                        style={styles.deleteIconBtn}
+                      >
+                        <Trash2 size={13} color={COREX_DARK.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+
+              {/* Pinned Chats */}
+              {pinnedChats.length > 0 && (
+                <>
+                  <View style={[styles.sectionHeader, { marginTop: 14 }]}>
+                    <Text style={styles.sectionLabel}>Pinned</Text>
+                    <Text style={styles.countText}>{pinnedChats.length}</Text>
+                  </View>
+                  {pinnedChats.map((chat) => {
+                    const active = chat.id === activeChatId;
+                    return (
+                      <TouchableOpacity
+                        key={chat.id}
+                        onPress={() => {
+                          selectChat(chat.id);
+                          onClose();
+                        }}
+                        style={[styles.itemRow, active && styles.itemRowActive]}
+                      >
+                        <Pin size={13} color="#fbbf24" />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.itemText, active && styles.itemTextActive]}
+                        >
+                          {chat.title}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </>
+              )}
+
+              {/* Recent Chats */}
+              <View style={[styles.sectionHeader, { marginTop: 14 }]}>
+                <Text style={styles.sectionLabel}>Recent Chats</Text>
+                <Text style={styles.countText}>{recentChats.length}</Text>
+              </View>
+              {recentChats.length === 0 ? (
+                <Text style={styles.emptyHint}>No chats yet</Text>
+              ) : (
+                recentChats.map((chat) => {
                   const active = chat.id === activeChatId;
                   return (
                     <TouchableOpacity
@@ -262,121 +284,56 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                       }}
                       style={[styles.itemRow, active && styles.itemRowActive]}
                     >
-                      <Pin size={13} color="#fbbf24" />
+                      <MessageSquare
+                        size={14}
+                        color={active ? "#67e8f9" : COREX_DARK.textMuted}
+                      />
                       <Text
                         numberOfLines={1}
                         style={[styles.itemText, active && styles.itemTextActive]}
                       >
-                        {chat.title || "New Chat"}
+                        {chat.title}
                       </Text>
                     </TouchableOpacity>
                   );
-                })}
-              </>
-            )}
-
-            {/* Recent Chats */}
-            <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-              <Text style={styles.sectionLabel}>Recent Chats</Text>
-              <Text style={styles.countText}>{recentChats.length}</Text>
-            </View>
-
-            {recentChats.length === 0 ? (
-              <Text style={styles.emptyHint}>No recent chats yet</Text>
-            ) : (
-              recentChats.map((chat) => {
-                const active = chat.id === activeChatId;
-                return (
-                  <TouchableOpacity
-                    key={chat.id}
-                    onPress={() => {
-                      selectChat(chat.id);
-                      onClose();
-                    }}
-                    style={[styles.itemRow, active && styles.itemRowActive]}
-                  >
-                    <MessageSquare
-                      size={14}
-                      color={active ? "#67e8f9" : COREX_DARK.textMuted}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.itemText, active && styles.itemTextActive]}
-                    >
-                      {chat.title || "New Chat"}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </ScrollView>
-
-          {/* Bottom User & Account Switcher */}
-          <View style={styles.footer}>
-            {showAccounts && savedAccounts.length > 1 && (
-              <View style={styles.switcherBox}>
-                {savedAccounts
-                  .filter((a) => a.email !== user?.email)
-                  .map((acc) => (
-                    <TouchableOpacity
-                      key={acc.email}
-                      onPress={async () => {
-                        try {
-                          await switchAccount(acc);
-                          setShowAccounts(false);
-                        } catch (e: any) {
-                          Alert.alert("Switch Account", e?.message || "Please sign in again.");
-                        }
-                      }}
-                      style={styles.switchItem}
-                    >
-                      <Text numberOfLines={1} style={styles.switchEmail}>
-                        {acc.email}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-              </View>
-            )}
-
-            <View style={styles.userRow}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {(user?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
-                </Text>
-              </View>
-              <View style={styles.userInfo}>
-                <Text numberOfLines={1} style={styles.userName}>
-                  {user?.full_name || "User"}
-                </Text>
-                <Text numberOfLines={1} style={styles.userEmail}>
-                  {user?.email || ""}
-                </Text>
-              </View>
-              {savedAccounts.length > 1 && (
-                <TouchableOpacity
-                  onPress={() => setShowAccounts((p) => !p)}
-                  style={styles.footerActionBtn}
-                  accessibilityLabel="Switch Account"
-                >
-                  <ArrowLeftRight size={16} color={COREX_DARK.accentSecondary} />
-                </TouchableOpacity>
+                })
               )}
+            </ScrollView>
+
+            {/* Fixed Footer: User Profile triggers UserProfileMenuModal */}
+            <View style={styles.footer}>
               <TouchableOpacity
-                onPress={() => {
-                  onClose();
-                  void signOut();
-                }}
-                style={styles.footerActionBtn}
-                accessibilityLabel="Log out"
+                onPress={() => setProfileMenuVisible(true)}
+                activeOpacity={0.8}
+                style={styles.userRow}
               >
-                <LogOut size={16} color={COREX_DARK.danger} />
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {(user?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.userInfo}>
+                  <Text numberOfLines={1} style={styles.userName}>
+                    {user?.full_name || "User"}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.userEmail}>
+                    {user?.email || ""}
+                  </Text>
+                </View>
               </TouchableOpacity>
             </View>
-          </View>
-        </SafeAreaView>
-        <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
-      </View>
-    </Modal>
+          </SafeAreaView>
+          <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
+        </View>
+      </Modal>
+
+      {/* Account Profile Menu Modal */}
+      <UserProfileMenuModal
+        visible={profileMenuVisible}
+        onClose={() => setProfileMenuVisible(false)}
+        onSidebarClose={onClose}
+      />
+    </>
   );
 }
 
@@ -428,9 +385,26 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    marginBottom: 10,
+    marginBottom: 6,
   },
   searchInput: { flex: 1, color: COREX_DARK.text, fontSize: 12, padding: 0 },
+  navLinkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: "rgba(6, 182, 212, 0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(6, 182, 212, 0.22)",
+  },
+  navLinkText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: COREX_DARK.text,
+  },
   scroll: { flex: 1 },
   sectionHeader: {
     flexDirection: "row",
@@ -491,50 +465,30 @@ const styles = StyleSheet.create({
   itemText: { flex: 1, fontSize: 13, color: COREX_DARK.textSecondary },
   itemTextActive: { color: COREX_DARK.text, fontWeight: "600" },
   deleteIconBtn: { padding: 6 },
-  navLinkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    marginTop: 10,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: "rgba(6, 182, 212, 0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.25)",
-  },
-  navLinkText: {
-    fontSize: 13.5,
-    fontWeight: "600",
-    color: COREX_DARK.text,
-  },
   footer: {
     borderTopWidth: 1,
     borderTopColor: COREX_DARK.border,
-    paddingVertical: 10,
-    gap: 8,
+    paddingVertical: 12,
+    marginTop: 6,
   },
-  switcherBox: {
-    backgroundColor: COREX_DARK.surfaceElevated,
+  userRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
     borderRadius: 10,
-    padding: 6,
-    gap: 4,
   },
-  switchItem: { paddingVertical: 6, paddingHorizontal: 8, borderRadius: 6 },
-  switchEmail: { fontSize: 12, color: COREX_DARK.accentSecondary },
-  userRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: COREX_DARK.accentPrimary,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  avatarText: { color: "#fff", fontSize: 13, fontWeight: "700" },
   userInfo: { flex: 1 },
-  userName: { fontSize: 12, fontWeight: "600", color: COREX_DARK.text },
-  userEmail: { fontSize: 10, color: COREX_DARK.textMuted },
-  footerActionBtn: { padding: 6 },
+  userName: { fontSize: 12.5, fontWeight: "600", color: COREX_DARK.text },
+  userEmail: { fontSize: 10.5, color: COREX_DARK.textMuted },
 });
