@@ -1,5 +1,5 @@
 "use client";
-import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight, Folder, FolderPlus, ArrowLeft, Upload } from "lucide-react";
+import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight, Folder, FolderPlus, ArrowLeft, Upload, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, memo, useDeferredValue } from "react";
 import type { Components } from "react-markdown";
@@ -11,7 +11,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import FilePreviewModal from "./FilePreviewModal";
 import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
-import { smartAutocorrectText } from "@/lib/corex/autocorrect";
+import { getTimeBasedGreeting, GreetingInfo, smartAutocorrectText } from "@albabyte/shared";
 
 const MARKDOWN_PLUGINS = [remarkGfm, [remarkMath, { singleDollarTextMath: true }] as any];
 const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }] as any];
@@ -554,37 +554,6 @@ function EmailPreviewCard({
   );
 }
 
-type GreetingInfo = {
-  greeting: string;
-  heading: string;
-};
-
-function getTimeBasedGreeting(now: Date = new Date()): GreetingInfo {
-  const hour = now.getHours();
-  if (hour >= 5 && hour < 12) {
-    return {
-      greeting: "Good morning",
-      heading: "A fresh start, endless possibilities.",
-    };
-  }
-  if (hour >= 12 && hour < 17) {
-    return {
-      greeting: "Good afternoon",
-      heading: "Let's make things happen.",
-    };
-  }
-  if (hour >= 17 && hour < 21) {
-    return {
-      greeting: "Good evening",
-      heading: "What's on your mind?",
-    };
-  }
-  return {
-    greeting: "Good night",
-    heading: "Big ideas never sleep.",
-  };
-}
-
 export default function CoreX({
   embedded = false,
   onClose,
@@ -705,6 +674,10 @@ const [thinkingElapsedMs, setThinkingElapsedMs] = useState(0);
 const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
 const [chats, setChats] = useState<ChatSession[]>([]);
 const [activeChatId, setActiveChatId] = useState<string>("");
+const [temporaryMode, setTemporaryMode] = useState<boolean>(false);
+const temporaryModeRef = useRef<boolean>(false);
+const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+const longPressTriggeredRef = useRef<boolean>(false);
 const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
 const [dockedSidebarOpen, setDockedSidebarOpen] = useState<boolean>(false);
 const [chatSearch, setChatSearch] = useState<string>("");
@@ -974,23 +947,41 @@ function sanitizeChatsForStorage(list: ChatSession[]): ChatSession[] {
   }));
 }
 
+const toggleTemporaryMode = (forceValue?: boolean) => {
+  const next = typeof forceValue === "boolean" ? forceValue : !temporaryModeRef.current;
+  abortActiveRequest();
+  temporaryModeRef.current = next;
+  setTemporaryMode(next);
+  setActiveProjectId(null);
+  setProjectWorkspaceOpen(false);
+  setActiveChatId(next ? `temp-${Date.now()}` : makeChatId());
+  setMessages([]);
+  setExpandedThinking({});
+  setEditingUserIdx(null);
+  setEditingUserText("");
+  setTimeout(() => inputRef.current?.focus(), 60);
+};
+
 const resetChat = (targetProjectId?: string) => {
   abortActiveRequest();
   const prevId = activeChatIdRef.current;
-  const newId = makeChatId();
+  const newId = temporaryModeRef.current ? `temp-${Date.now()}` : makeChatId();
   setActiveChatId(newId);
   setMessages([]);
   setExpandedThinking({});
   setEditingUserIdx(null);
   setEditingUserText("");
-  if (typeof targetProjectId === "string") {
+  if (temporaryModeRef.current) {
+    setActiveProjectId(null);
+    setProjectWorkspaceOpen(false);
+  } else if (typeof targetProjectId === "string") {
     setActiveProjectId(targetProjectId || null);
     setProjectWorkspaceOpen(false);
   } else {
     setActiveProjectId(null);
     setProjectWorkspaceOpen(false);
   }
-  if (typeof window !== "undefined" && prevId && messages.length > 0) {
+  if (typeof window !== "undefined" && !temporaryModeRef.current && prevId && messages.length > 0) {
     if (window.history.state?.corexChatId !== prevId) {
       window.history.replaceState({ ...(window.history.state || {}), corexChatId: prevId }, "");
     }
@@ -1006,8 +997,16 @@ const resetChat = (targetProjectId?: string) => {
 const selectChat = (id: string) => {
   const found = chats.find((c) => c.id === id);
   if (!found) return;
+  if (found.locked) {
+    const ok = typeof window === "undefined"
+      ? true
+      : window.confirm(`"${found.title}" is locked. Do you want to unlock and view this conversation?`);
+    if (!ok) return;
+  }
   const prevId = activeChatIdRef.current;
   abortActiveRequest();
+  temporaryModeRef.current = false;
+  setTemporaryMode(false);
   setActiveChatId(found.id);
   setMessages(found.messages || []);
   setActiveProjectId(found.projectId || null);
@@ -1429,7 +1428,7 @@ const updateChatMeta = (id: string, patch: Partial<ChatSession>) => {
 
 const shareChat = async (chat: ChatSession) => {
   const transcript = (chat.messages || [])
-    .map((m) => `${m.role === "user" ? "You" : "CoreX"}: ${m.text}`)
+    .map((m) => `${m.role === "user" ? "You" : "AlbaByte"}: ${m.text}`)
     .join("\n\n");
   const shareText = `# ${chat.title}\n\n${transcript}`;
   try {
@@ -1463,6 +1462,12 @@ const deleteChat = (id: string, e: React.MouseEvent) => {
   if (target?.locked) {
     setShareToast("Chat is locked. Unlock it first to delete.");
     setTimeout(() => setShareToast(null), 2200);
+    return;
+  }
+  if (
+    typeof window !== "undefined" &&
+    !window.confirm(`Permanently delete "${target?.title || "this chat"}"?`)
+  ) {
     return;
   }
   setMenuChatId(null);
@@ -1561,7 +1566,7 @@ ${body}`,
             reply = ev.reply || "";
             totalMs = ev.totalMs || 0;
           } else if (ev.type === "error") {
-            throw new Error(ev.error || "CoreX Failed");
+            throw new Error(ev.error || "AlbaByte Failed");
           }
         }
       }
@@ -1912,7 +1917,7 @@ const cancelEmailPreview = (
   }, [mounted, storageKey, corebaseToken]);
 
   useEffect(() => {
-    if (!mounted || !activeChatId || messages.length === 0) return;
+    if (!mounted || !activeChatId || messages.length === 0 || temporaryModeRef.current || activeChatId.startsWith("temp-")) return;
 
     const currentProjectId = activeProjectIdRef.current || undefined;
     const currentProjectObj = currentProjectId
@@ -2098,6 +2103,12 @@ const cancelEmailPreview = (
   };
 
   const handleLogout = async () => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Log out of AlbaByte? Your saved chats and projects will remain safely synced in your account.")
+    ) {
+      return;
+    }
     try {
       await supabaseClient.auth.signOut();
     } catch {}
@@ -2208,8 +2219,9 @@ const cancelEmailPreview = (
 
       setProjectWorkspaceOpen(false);
 
-      const currentChatObj = chats.find((c) => c.id === activeChatId);
-      const effectiveProjId = currentChatObj?.projectId || activeProjectIdRef.current;
+      const isTempSession = temporaryModeRef.current || activeChatId.startsWith("temp-");
+      const currentChatObj = isTempSession ? undefined : chats.find((c) => c.id === activeChatId);
+      const effectiveProjId = isTempSession ? null : (currentChatObj?.projectId || activeProjectIdRef.current);
       const activeProjectObj = effectiveProjId
         ? projects.find((p) => p.id === effectiveProjId)
         : undefined;
@@ -2243,20 +2255,22 @@ const cancelEmailPreview = (
           }
         : undefined;
 
-      const otherChats = chats.filter(
-        (c) =>
-          !c.archived &&
-          c.id !== activeChatId &&
-          (!activeProjectObj ||
-            (c.projectId !== activeProjectObj.id && c.project !== activeProjectObj.name))
-      );
+      const otherChats = isTempSession
+        ? []
+        : chats.filter(
+            (c) =>
+              !c.archived &&
+              c.id !== activeChatId &&
+              (!activeProjectObj ||
+                (c.projectId !== activeProjectObj.id && c.project !== activeProjectObj.name))
+          );
       const pinnedSummaries = otherChats
         .filter((c) => c.pinned)
         .slice(0, 5)
         .map((c) => {
           const msgs = (c.messages || [])
             .slice(-4)
-            .map((m) => `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 180)}`)
+            .map((m) => `  - ${m.role === "user" ? "User" : "AlbaByte"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 180)}`)
             .join("\n");
           return `• [PINNED] "${c.title}"${c.project ? ` (${c.project})` : ""}:\n${msgs}`;
         });
@@ -2266,11 +2280,11 @@ const cancelEmailPreview = (
         .map((c) => {
           const msgs = (c.messages || [])
             .slice(-2)
-            .map((m) => `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 140)}`)
+            .map((m) => `  - ${m.role === "user" ? "User" : "AlbaByte"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 140)}`)
             .join("\n");
           return `• [SAVED] "${c.title}"${c.project ? ` (${c.project})` : ""}:\n${msgs}`;
         });
-      const savedChatsContext = [...pinnedSummaries, ...recentSummaries].join("\n");
+      const savedChatsContext = isTempSession ? "" : [...pinnedSummaries, ...recentSummaries].join("\n");
 
       const response = await fetch("/api/corex", {
         method: "POST",
@@ -2284,6 +2298,7 @@ const cancelEmailPreview = (
           userEmail: cbUser?.email || user?.email,
           corebaseToken: token,
           chatId: activeChatId,
+          temporaryMode: isTempSession || undefined,
           history: (options?.baseMessages ? options.baseMessages.slice(0, -1) : messages)
             .slice(-12)
             .map((m) => ({ role: m.role, text: m.text })),
@@ -2366,7 +2381,7 @@ const cancelEmailPreview = (
             finalReply = ev.reply || "";
             totalMs = ev.totalMs || Date.now() - startTime;
           } else if (ev.type === "error") {
-            throw new Error(ev.error || "CoreX Failed");
+            throw new Error(ev.error || "AlbaByte Failed");
           }
         }
       }
@@ -3151,14 +3166,56 @@ useEffect(() => {
                   <div
                     key={chat.id}
                     onClick={() => {
+                      if (longPressTriggeredRef.current) {
+                        longPressTriggeredRef.current = false;
+                        return;
+                      }
                       if (!isRenaming) selectChat(chat.id);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setShowSidebarMenu(false);
+                      setProjectMenuChatId(null);
+                      setMenuChatId(chat.id);
+                    }}
+                    onTouchStart={() => {
+                      longPressTriggeredRef.current = false;
+                      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = setTimeout(() => {
+                        longPressTriggeredRef.current = true;
+                        try {
+                          navigator.vibrate?.(40);
+                        } catch {}
+                        setShowSidebarMenu(false);
+                        setProjectMenuChatId(null);
+                        setMenuChatId(chat.id);
+                      }, 450);
+                    }}
+                    onTouchEnd={() => {
+                      if (longPressTimerRef.current) {
+                        clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
+                    }}
+                    onTouchMove={() => {
+                      if (longPressTimerRef.current) {
+                        clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
+                    }}
+                    onTouchCancel={() => {
+                      if (longPressTimerRef.current) {
+                        clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
                     }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !isRenaming) selectChat(chat.id);
                     }}
-                    className={`relative group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] cursor-pointer transition-colors ${
+                    className={`relative group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] cursor-pointer select-none transition-colors ${
                       isActive
                         ? "bg-white/[0.09] text-white font-medium"
                         : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
@@ -3451,7 +3508,7 @@ useEffect(() => {
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 cursor-pointer"
                 >
                   <UserCircle className="h-4 w-4 text-slate-300" />
-                  Profile
+                  My Profile
                 </button>
                 <button
                   type="button"
@@ -3462,7 +3519,7 @@ useEffect(() => {
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 cursor-pointer"
                 >
                   <Settings className="h-4 w-4 text-slate-300" />
-                  Settings
+                  AlbaByte Settings
                 </button>
                 <div className="my-1 border-t border-white/10" />
                 <button
@@ -3475,7 +3532,7 @@ useEffect(() => {
                 >
                   <span className="flex items-center gap-2.5">
                     <LifeBuoy className="h-4 w-4 text-slate-300" />
-                    Help
+                    Help Center
                   </span>
                   <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                 </button>
@@ -3544,50 +3601,85 @@ useEffect(() => {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-      <div className="flex shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-1">
-        {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) ? (
-          <button
-            type="button"
-            onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
-            title="Open sidebar"
-            aria-label="Open sidebar"
-            className={`${isFullScreen ? "md:hidden flex" : "flex"} items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
-              isLight
-                ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
-                : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
-            }`}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </button>
-        ) : (
-          <div />
-        )}
-        {(() => {
-          const activeProj = projects.find((p) => p.id === activeProjectId);
-          if (!activeProj) return null;
-          return (
+      <div className={`flex shrink-0 relative z-30 items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 border-b ${
+        isLight ? "border-indigo-500/15 bg-slate-50/90" : "border-white/[0.06] bg-[#060a14]/90"
+      } backdrop-blur-md`}>
+        <div className="flex items-center gap-2 min-w-[36px]">
+          {!(isFullScreen ? sidebarOpen : dockedSidebarOpen) && (
             <button
               type="button"
-              onClick={() => openProjectWorkspace(activeProj.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border truncate max-w-[200px] sm:max-w-xs cursor-pointer transition-colors ${
+              onClick={() => (isFullScreen ? setSidebarOpen((p) => !p) : setDockedSidebarOpen((p) => !p))}
+              title="Open sidebar"
+              aria-label="Open sidebar"
+              className={`${isFullScreen ? "md:hidden flex" : "flex"} w-9 h-9 items-center justify-center rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
                 isLight
-                  ? "bg-violet-50 border-violet-300 text-violet-800 hover:bg-violet-100"
-                  : "bg-violet-500/15 border-violet-500/35 text-violet-200 hover:bg-violet-500/25"
+                  ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                  : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
               }`}
-              title={`Open ${activeProj.name} workspace`}
             >
-              <FolderOpen className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-              <span className="truncate">{activeProj.name}</span>
+              <PanelLeft className="h-4 w-4" />
             </button>
-          );
-        })()}
-        <div className="flex items-center gap-2 ml-auto">
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 min-w-0">
+          {(() => {
+            const activeProj = projects.find((p) => p.id === activeProjectId);
+            if (activeProj && !temporaryMode) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => openProjectWorkspace(activeProj.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border truncate max-w-[200px] sm:max-w-xs cursor-pointer transition-colors ${
+                    isLight
+                      ? "bg-violet-50 border-violet-300 text-violet-800 hover:bg-violet-100"
+                      : "bg-violet-500/15 border-violet-500/35 text-violet-200 hover:bg-violet-500/25"
+                  }`}
+                  title={`Open ${activeProj.name} workspace`}
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">{activeProj.name}</span>
+                </button>
+              );
+            }
+            return (
+              <div className="flex items-center gap-2 select-none">
+                <img
+                  src="/albabyte-logo.jpg"
+                  alt="AlbaByte"
+                  className="w-6 h-6 rounded-lg object-cover ring-1 ring-violet-500/40"
+                />
+                <span className={`font-bold text-sm sm:text-base tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
+                  {temporaryMode ? "Temporary Chat" : "AlbaByte"}
+                </span>
+              </div>
+            );
+          })()}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => toggleTemporaryMode()}
+            title={temporaryMode ? "Exit Temporary Chat" : "Temporary Chat"}
+            aria-label={temporaryMode ? "Exit Temporary Chat" : "Temporary Chat"}
+            className={`w-9 h-9 flex items-center justify-center rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+              temporaryMode
+                ? "bg-amber-500/15 border-amber-500/40 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]"
+                : isLight
+                ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-300 hover:text-white border-white/10 hover:border-violet-500/40"
+            }`}
+          >
+            {temporaryMode ? <EyeOff className="h-4 w-4 text-amber-300" /> : <Eye className="h-4 w-4" />}
+          </button>
+
           <button
             type="button"
             onClick={() => resetChat(activeProjectId || undefined)}
             title={activeProjectId ? "New Chat in Project" : "New Chat"}
             aria-label="New Chat"
-            className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+            className={`w-9 h-9 flex items-center justify-center rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
               isLight
                 ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
                 : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-200 hover:text-white border-white/10 hover:border-violet-500/40"
@@ -3601,7 +3693,7 @@ useEffect(() => {
               onClick={onClose}
               title="Close AlbaByte"
               aria-label="Close AlbaByte"
-              className={`flex items-center justify-center p-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+              className={`w-9 h-9 flex items-center justify-center rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
                 isLight
                   ? "bg-white/95 hover:bg-red-50 text-slate-700 hover:text-red-600 border-violet-500/30 hover:border-red-400 shadow-sm"
                   : "bg-[#080d1b]/80 hover:bg-red-500/20 text-slate-300 hover:text-red-300 border-white/10 hover:border-red-500/30"
@@ -3612,6 +3704,22 @@ useEffect(() => {
           )}
         </div>
       </div>
+
+      {temporaryMode && (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 bg-amber-500/10 border-b border-amber-500/25 text-amber-300 text-xs select-none">
+          <div className="flex items-center gap-2 min-w-0">
+            <EyeOff className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">Temporary mode: not saved to history or persistent memory.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => toggleTemporaryMode(false)}
+            className="px-2.5 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold shrink-0 transition-colors cursor-pointer"
+          >
+            Exit
+          </button>
+        </div>
+      )}
 
       {/* Messages */}
       <div
@@ -3720,7 +3828,7 @@ useEffect(() => {
 
                 {!activeProj.files || activeProj.files.length === 0 ? (
                   <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-white/10 rounded-xl">
-                    No project files yet. Add specs, docs, PDFs, or spreadsheets for CoreX to reference.
+                    No project files yet. Add specs, docs, PDFs, or spreadsheets for AlbaByte to reference.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3805,75 +3913,24 @@ useEffect(() => {
           );
         })()}
         {messages.length === 0 && !projectWorkspaceOpen && (
-          <div className="cx-fade-up py-1 sm:py-2 text-center flex flex-col items-center">
-            {chats.length === 0 ? (
-              <div className="w-full max-w-2xl text-left py-2 sm:py-4 mb-2 px-1">
-                <p
-                  key={greetingInfo.greeting}
-                  className={`text-xs sm:text-sm font-medium tracking-wide uppercase mb-1.5 transition-opacity duration-500 ${
-                    isLight ? "text-violet-700" : "text-cyan-300/90"
-                  }`}
-                >
-                  {greetingInfo.greeting}{corebaseUser?.full_name ? `, ${corebaseUser.full_name.split(" ")[0]}` : ""}
-                </p>
-                <h2
-                  key={greetingInfo.heading}
-                  className={`text-2xl sm:text-3xl font-bold tracking-tight mb-3 transition-opacity duration-500 ${
-                    isLight ? "text-slate-900" : "text-white"
-                  }`}
-                >
-                  {greetingInfo.heading}
-                </h2>
-                <p className={`text-xs sm:text-sm leading-relaxed mb-4 ${isLight ? "text-slate-700" : "text-slate-300"}`}>
-                  Bring me anything — study concepts, coding problems, business ideas, deep research, or files to analyze.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[
-                    { title: "Study & Explain", prompt: "Explain how transformers & attention work in simple terms with an example" },
-                    { title: "Code & Debug", prompt: "Write a clean TypeScript debounce hook with cleanup and usage example" },
-                    { title: "Business Strategy", prompt: "Help me build a go-to-market plan for a new SaaS product in India" },
-                    { title: "Deep Research", prompt: "Do deep research on top AI developer tools and trends right now" },
-                  ].map((item) => (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() => sendMessage(item.prompt)}
-                      className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${
-                        isLight
-                          ? "bg-white hover:bg-violet-50 border-indigo-500/25 text-slate-900 shadow-xs"
-                          : "bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200"
-                      }`}
-                    >
-                      <div className="text-xs font-semibold mb-1">{item.title}</div>
-                      <div className={`text-[11px] line-clamp-2 ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                        {item.prompt}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <>
-                <div
-                  key={greetingInfo.greeting}
-                  className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-widest rounded-full px-3.5 py-1 mb-3 border transition-opacity duration-500 ${
-                    isLight
-                      ? "text-violet-900 bg-violet-100 border-violet-400"
-                      : "text-cyan-200 bg-violet-500/15 border-violet-500/35"
-                  }`}
-                >
-                  {greetingInfo.greeting}{corebaseUser?.full_name ? `, ${corebaseUser.full_name.split(" ")[0]}` : ""}
-                </div>
-                <h2
-                  key={greetingInfo.heading}
-                  className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
-                    isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-                  } bg-clip-text text-transparent mb-1 px-2 transition-opacity duration-500`}
-                >
-                  {greetingInfo.heading}
-                </h2>
-              </>
-            )}
+          <div className="cx-fade-up py-12 px-4 text-center flex flex-col items-center justify-center select-none">
+            <div
+              key={greetingInfo.greeting}
+              className={`text-xs sm:text-[13px] font-bold uppercase tracking-[0.25em] mb-3 transition-opacity duration-500 ${
+                isLight ? "text-violet-700" : "text-cyan-300"
+              }`}
+            >
+              {greetingInfo.greeting}
+            </div>
+            <h2
+              key={greetingInfo.heading}
+              className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
+                isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
+              } bg-clip-text text-transparent px-2 leading-tight transition-opacity duration-500`}
+            >
+              {greetingInfo.heading}
+            </h2>
+            <div className="w-12 h-[3px] rounded-full mt-5 bg-gradient-to-r from-violet-500/60 to-cyan-400/60" />
           </div>
         )}
         {messages.map((msg, index) => (
@@ -4233,7 +4290,7 @@ useEffect(() => {
         <div className="flex items-center gap-2">
           <Loader2 className={`h-3.5 w-3.5 animate-spin ${isLight ? "text-violet-600" : "text-violet-400"}`} />
           <span className={`text-xs font-semibold ${isLight ? "text-violet-800" : "text-violet-200"}`}>
-            CoreX Thinking
+            AlbaByte Thinking
           </span>
         </div>
         <span className={`text-[11px] font-mono ${isLight ? "text-violet-700" : "text-cyan-300"}`}>
@@ -4244,7 +4301,7 @@ useEffect(() => {
         {liveSteps.length === 0 ? (
           <div className={`flex items-center gap-2 text-[11px] pl-2 ${isLight ? "text-slate-700" : "text-slate-400"}`}>
             <span className="cx-dot" />
-            Connecting to CoreX brain...
+            Connecting to AlbaByte brain...
           </div>
         ) : (
           liveSteps.map((s) => (
@@ -4555,7 +4612,7 @@ useEffect(() => {
                 handleSend();
               }
             }}
-            placeholder="Ask AlbaByte"
+            placeholder={temporaryMode ? "Ask AlbaByte (temporary)..." : "Ask AlbaByte..."}
             autoCapitalize="sentences"
             autoCorrect="on"
             spellCheck={true}
@@ -4647,9 +4704,9 @@ useEffect(() => {
           >
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
               <h2 className="text-base font-bold flex items-center gap-2">
-                {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> User Profile</>}
-                {activeAdminModal === "settings" && <><Settings className="h-5 w-5 text-violet-300" /> CoreX Settings</>}
-                {activeAdminModal === "help" && <><LifeBuoy className="h-5 w-5 text-emerald-300" /> CoreX Help & Shortcuts</>}
+                {activeAdminModal === "profile" && <><UserCircle className="h-5 w-5 text-cyan-300" /> My Profile</>}
+                {activeAdminModal === "settings" && <><Settings className="h-5 w-5 text-violet-300" /> AlbaByte Settings</>}
+                {activeAdminModal === "help" && <><LifeBuoy className="h-5 w-5 text-emerald-300" /> AlbaByte Help Center</>}
                 {activeAdminModal === "switch_account" && <><ArrowLeftRight className="h-5 w-5 text-cyan-300" /> Switch Account</>}
               </h2>
               <button
@@ -4849,7 +4906,7 @@ useEffect(() => {
             {activeAdminModal === "help" && (
               <div className="space-y-2.5 text-xs text-slate-300">
                 <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
-                  <div className="font-semibold text-white">CoreX Capabilities</div>
+                  <div className="font-semibold text-white">AlbaByte Capabilities</div>
                   <div>• Study, Coding, Debugging & Deep Web Research</div>
                   <div>• Generate PDFs, Word Docs, PPT Slides, CSV & Images</div>
                   <div>• Voice Input & Multi-File Upload (PDF, Excel, Word, Images)</div>
@@ -4910,7 +4967,7 @@ useEffect(() => {
                   required
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="e.g. CoreBase Development"
+                  placeholder="e.g. AlbaByte Product Launch"
                   className="w-full rounded-xl bg-white/[0.04] border border-white/15 focus:border-violet-500/60 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none"
                 />
               </div>
