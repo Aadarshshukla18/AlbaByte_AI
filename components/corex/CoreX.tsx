@@ -1,5 +1,5 @@
 "use client";
-import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronUp, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight, Folder, FolderPlus, ArrowLeft, Upload, Eye, EyeOff } from "lucide-react";
+import { Send, Mic, LogIn, LogOut, Maximize2, Minimize2, Copy, Check, ArrowDown, Sparkles, Download, FileText, ChevronDown, ChevronUp, ChevronRight, CheckCircle2, Loader2, MessageSquare, Trash2, Plus, PanelLeft, Search, X, MoreHorizontal, Pin, Pencil, Share2, Lock, Unlock, FolderInput, Archive, Settings, LifeBuoy, UserCircle, SquarePen, Library, ThumbsUp, ThumbsDown, RotateCcw, Sun, Moon, Camera, Image as ImageIcon, FolderOpen, ArrowLeftRight, Folder, FolderPlus, ArrowLeft, Upload, Eye, EyeOff, Volume2, VolumeX, Square } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, memo, useDeferredValue } from "react";
 import type { Components } from "react-markdown";
@@ -618,18 +618,30 @@ const messagesEndRef = useRef<HTMLDivElement>(null);
 const messagesContainerRef = useRef<HTMLDivElement>(null);
 const inputRef = useRef<HTMLTextAreaElement | null>(null);
 const isNearBottomRef = useRef<boolean>(true);
+const isComposingRef = useRef<boolean>(false);
+const lastTextareaHeightRef = useRef<number>(40);
+const msgLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 const [vvStyle, setVvStyle] = useState<{ height?: string; top?: string }>({});
 
 useEffect(() => {
   const el = inputRef.current;
-  if (!el) return;
+  if (!el || isComposingRef.current) return;
   if (!input) {
-    el.style.height = "40px";
+    if (lastTextareaHeightRef.current !== 40) {
+      el.style.height = "40px";
+      lastTextareaHeightRef.current = 40;
+    }
     return;
   }
   const raf = requestAnimationFrame(() => {
+    if (isComposingRef.current || !inputRef.current) return;
+    const prevHeight = lastTextareaHeightRef.current;
+    // Measure scrollHeight without disrupting single-line IME typing
+    if (el.scrollHeight <= 44 && prevHeight === 40) return;
     el.style.height = "40px";
-    el.style.height = `${Math.max(40, Math.min(el.scrollHeight, 144))}px`;
+    const nextHeight = Math.max(40, Math.min(el.scrollHeight, 144));
+    el.style.height = `${nextHeight}px`;
+    lastTextareaHeightRef.current = nextHeight;
   });
   return () => cancelAnimationFrame(raf);
 }, [input]);
@@ -877,6 +889,109 @@ const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     processUploadedFile(file);
   }
   e.target.value = "";
+};
+
+const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+const [sharedIndex, setSharedIndex] = useState<number | null>(null);
+const [deleteMessageTargetIdx, setDeleteMessageTargetIdx] = useState<number | null>(null);
+
+useEffect(() => {
+  return () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    if (msgLongPressTimerRef.current) {
+      clearTimeout(msgLongPressTimerRef.current);
+      msgLongPressTimerRef.current = null;
+    }
+  };
+}, []);
+
+const toggleSpeakMessage = (rawText: string, idx: number) => {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const synth = window.speechSynthesis;
+  if (speakingIndex === idx) {
+    try {
+      synth.cancel();
+    } catch {}
+    setSpeakingIndex(null);
+    return;
+  }
+  try {
+    synth.cancel();
+    const cleaned = rawText
+      .replace(/```[\s\S]*?```/g, " code block ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[#*_~>|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return;
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = /[\u0900-\u097F]/.test(cleaned) ? "hi-IN" : "en-IN";
+    utterance.rate = 1.0;
+    utterance.onend = () => setSpeakingIndex((prev) => (prev === idx ? null : prev));
+    utterance.onerror = () => setSpeakingIndex((prev) => (prev === idx ? null : prev));
+    setSpeakingIndex(idx);
+    synth.speak(utterance);
+  } catch {
+    setSpeakingIndex(null);
+  }
+};
+
+const shareSingleMessage = async (text: string, idx: number) => {
+  if (!text) return;
+  const shareText = `${text}\n\n— Shared from AlbaByte`;
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({
+        title: "AlbaByte Response",
+        text: shareText,
+      });
+      setSharedIndex(idx);
+      setTimeout(() => setSharedIndex((prev) => (prev === idx ? null : prev)), 1600);
+      return;
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareText);
+    setSharedIndex(idx);
+    setTimeout(() => setSharedIndex((prev) => (prev === idx ? null : prev)), 1600);
+  } catch {}
+};
+
+const startUserMsgLongPress = (idx: number) => {
+  if (msgLongPressTimerRef.current) {
+    clearTimeout(msgLongPressTimerRef.current);
+  }
+  msgLongPressTimerRef.current = setTimeout(() => {
+    msgLongPressTimerRef.current = null;
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(40);
+      }
+    } catch {}
+    setDeleteMessageTargetIdx(idx);
+  }, 450);
+};
+
+const cancelUserMsgLongPress = () => {
+  if (msgLongPressTimerRef.current) {
+    clearTimeout(msgLongPressTimerRef.current);
+    msgLongPressTimerRef.current = null;
+  }
+};
+
+const confirmDeleteUserMessage = () => {
+  if (deleteMessageTargetIdx === null) return;
+  const targetIdx = deleteMessageTargetIdx;
+  setMessages((prev) => prev.filter((_, i) => i !== targetIdx));
+  setDeleteMessageTargetIdx(null);
 };
 
 const copyMessage = async (text: string, idx: number) => {
@@ -2923,26 +3038,15 @@ useEffect(() => {
                   V2.0
                 </span>
                 {isFullScreen && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSidebarOpen(false)}
-                      title="Collapse sidebar"
-                      aria-label="Collapse sidebar"
-                      className="hidden md:inline-flex p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-                    >
-                      <PanelLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSidebarOpen(false)}
-                      title="Close sidebar"
-                      aria-label="Close sidebar"
-                      className="md:hidden inline-flex p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse sidebar"
+                    aria-label="Collapse sidebar"
+                    className="hidden md:inline-flex p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
+                  >
+                    <PanelLeft className="h-3.5 w-3.5" />
+                  </button>
                 )}
                 {!isFullScreen && (
                   <button
@@ -4116,11 +4220,23 @@ useEffect(() => {
               </div>
             ) : (
             <div
+  onTouchStart={msg.role === "user" ? () => startUserMsgLongPress(index) : undefined}
+  onTouchEnd={msg.role === "user" ? cancelUserMsgLongPress : undefined}
+  onTouchMove={msg.role === "user" ? cancelUserMsgLongPress : undefined}
+  onTouchCancel={msg.role === "user" ? cancelUserMsgLongPress : undefined}
+  onContextMenu={
+    msg.role === "user"
+      ? (e) => {
+          e.preventDefault();
+          setDeleteMessageTargetIdx(index);
+        }
+      : undefined
+  }
   className={
     msg.emailPreview || msg.invoiceList
       ? "max-w-[95%]"
       : msg.role === "user"
-      ? "bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white ring-1 ring-white/15 rounded-3xl rounded-br-md px-4 py-3 max-w-[85%] min-w-0 break-words shadow-lg shadow-violet-950/25"
+      ? "bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white ring-1 ring-white/15 rounded-3xl rounded-br-md px-4 py-3 max-w-[85%] min-w-0 break-words shadow-lg shadow-violet-950/25 select-none sm:select-text"
       : isLight
       ? "relative bg-white border border-indigo-500/25 text-black rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-sm"
       : "relative bg-[#0c1324]/95 border border-white/[0.08] rounded-3xl rounded-tl-md px-4 py-3 max-w-[88%] min-w-0 overflow-hidden break-words shadow-[0_8px_24px_rgba(0,0,0,0.22)]"
@@ -4346,6 +4462,46 @@ useEffect(() => {
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
+        {msg.text && (
+          <button
+            type="button"
+            onClick={() => toggleSpeakMessage(msg.text, index)}
+            title={speakingIndex === index ? "Stop reading aloud" : "Listen to response"}
+            aria-label={speakingIndex === index ? "Stop reading aloud" : "Listen to response"}
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              speakingIndex === index
+                ? isLight
+                  ? "bg-violet-100 text-violet-700"
+                  : "bg-violet-500/20 text-cyan-300"
+                : isLight
+                ? "hover:bg-slate-200 text-black hover:text-violet-700"
+                : "hover:bg-white/10 text-slate-400 hover:text-cyan-300"
+            }`}
+          >
+            {speakingIndex === index ? (
+              <VolumeX className="h-3.5 w-3.5 animate-pulse" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+        {msg.text && (
+          <button
+            type="button"
+            onClick={() => shareSingleMessage(msg.text, index)}
+            title="Share response"
+            aria-label="Share response"
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              isLight ? "hover:bg-slate-200 text-black hover:text-violet-700" : "hover:bg-white/10 text-slate-400 hover:text-cyan-300"
+            }`}
+          >
+            {sharedIndex === index ? (
+              <Check className={`h-3.5 w-3.5 ${isLight ? "text-emerald-600" : "text-emerald-400"}`} />
+            ) : (
+              <Share2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
       </div>
       {msg.feedback && (
         <span className={`text-[10px] pr-1 ${isLight ? "text-slate-700" : "text-slate-400"}`}>
@@ -4393,6 +4549,20 @@ useEffect(() => {
                   }`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteMessageTargetIdx(index)}
+                  disabled={loading}
+                  title="Delete message"
+                  aria-label="Delete message"
+                  className={`p-1.5 rounded-lg disabled:opacity-40 transition-colors cursor-pointer ${
+                    isLight
+                      ? "hover:bg-rose-100 text-slate-700 hover:text-rose-600"
+                      : "hover:bg-rose-500/15 text-slate-400 hover:text-rose-400"
+                  }`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}
@@ -4701,9 +4871,13 @@ useEffect(() => {
             onChange={(e) =>
               setInput(e.target.value)
             }
-            onCompositionEnd={(e) =>
-              setInput((e.target as HTMLTextAreaElement).value)
-            }
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              isComposingRef.current = false;
+              setInput((e.target as HTMLTextAreaElement).value);
+            }}
             onFocus={() => {
               if (isFullScreen && typeof window !== "undefined") {
                 requestAnimationFrame(() => {
@@ -4728,15 +4902,17 @@ useEffect(() => {
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !isComposingRef.current) {
                 e.preventDefault();
                 handleSend();
               }
             }}
             placeholder={temporaryMode ? "Ask AlbaByte (temporary)..." : "Ask AlbaByte..."}
+            autoComplete="on"
             autoCapitalize="sentences"
             autoCorrect="on"
             spellCheck={true}
+            enterKeyHint="send"
             inputMode="text"
             className={`flex-1 min-w-0 min-h-[40px] bg-transparent px-1.5 py-2 text-sm outline-none resize-none max-h-36 overflow-y-auto leading-6 ${
               isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
@@ -4756,18 +4932,30 @@ useEffect(() => {
           >
             <Mic className={`h-[18px] w-[18px] ${listening ? "animate-pulse" : ""}`} />
           </button>
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={(!input.trim() && selectedFiles.length === 0) || loading || listening || transcribing}
-            title="Send message"
-            aria-label="Send message"
-            className={`cx-shimmer w-10 h-10 shrink-0 bg-gradient-to-r from-violet-600 to-cyan-500 hover:scale-105 active:scale-95 disabled:hover:scale-100 transition-all rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-default ${
-              isLight ? "shadow-sm disabled:opacity-75" : "disabled:opacity-55"
-            }`}
-          >
-            <Send className="h-[18px] w-[18px] text-white" />
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={abortActiveRequest}
+              title="Stop generating"
+              aria-label="Stop generating"
+              className="w-10 h-10 shrink-0 bg-gradient-to-r from-rose-600 to-red-500 hover:scale-105 active:scale-95 transition-all rounded-xl flex items-center justify-center cursor-pointer shadow-md shadow-rose-950/40"
+            >
+              <Square className="h-4 w-4 fill-white text-white" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={(!input.trim() && selectedFiles.length === 0) || listening || transcribing}
+              title="Send message"
+              aria-label="Send message"
+              className={`cx-shimmer w-10 h-10 shrink-0 bg-gradient-to-r from-violet-600 to-cyan-500 hover:scale-105 active:scale-95 disabled:hover:scale-100 transition-all rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-default ${
+                isLight ? "shadow-sm disabled:opacity-75" : "disabled:opacity-55"
+              }`}
+            >
+              <Send className="h-[18px] w-[18px] text-white" />
+            </button>
+          )}
         </div>
         </div>
       </div>
@@ -4775,6 +4963,51 @@ useEffect(() => {
 
       {activePreviewItem && (
         <FilePreviewModal item={activePreviewItem} onClose={closeFilePreview} />
+      )}
+
+      {deleteMessageTargetIdx !== null && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDeleteMessageTargetIdx(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#0c1324] border border-white/10 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-white">Delete message?</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  This message will be removed from the conversation.
+                </p>
+              </div>
+            </div>
+            {messages[deleteMessageTargetIdx]?.text && (
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-3 py-2 text-xs text-slate-300 line-clamp-3 break-words">
+                {messages[deleteMessageTargetIdx].text}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteMessageTargetIdx(null)}
+                className="px-3.5 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/10 text-slate-200 border border-white/10 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteUserMessage}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <PromptLibraryModal
