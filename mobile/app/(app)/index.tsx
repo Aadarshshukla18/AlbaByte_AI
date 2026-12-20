@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect } from "expo-router";
@@ -33,6 +34,7 @@ import {
   VolumeX,
   Sparkles,
   Paperclip,
+  FolderOpen,
   X as CloseIcon,
 } from "lucide-react-native";
 import { COREX_DARK } from "../../src/theme/colors";
@@ -355,6 +357,9 @@ export default function WorkspaceScreen() {
   })();
 
   const formattedElapsed = `${(thinkingElapsedMs / 1000).toFixed(1)}s`;
+  const activeProject = activeProjectId
+    ? projects.find((p) => p.id === activeProjectId)
+    : undefined;
   const chatTitle = temporaryMode
     ? "Temporary Chat"
     : activeChat?.title || "AlbaByte";
@@ -364,6 +369,13 @@ export default function WorkspaceScreen() {
       style={[styles.safe, { backgroundColor: palette.bg }]}
       edges={["top", "bottom"]}
     >
+      {/* Top 3px Violet-to-Cyan Gradient Accent Bar (Matching AlbaByte Web) */}
+      <LinearGradient
+        colors={["#7c3aed", "#6366f1", "#06b6d4"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.topGradientBar}
+      />
       <CoreXSidebar visible={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <ChatActionsModal
@@ -411,12 +423,25 @@ export default function WorkspaceScreen() {
           {temporaryMode ? (
             <View style={styles.tempPill}>
               <EyeOff size={12} color="#fcd34d" />
-              <Text style={styles.tempPillText}>Temporary</Text>
+              <Text style={styles.tempPillText}>Temporary Chat</Text>
+            </View>
+          ) : activeProject ? (
+            <View style={styles.projectPill}>
+              <FolderOpen size={13} color="#22d3ee" />
+              <Text numberOfLines={1} style={styles.projectPillText}>
+                {activeProject.name}
+              </Text>
             </View>
           ) : (
-            <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.text }]}>
-              {activeChat?.title || "AlbaByte"}
-            </Text>
+            <View style={styles.brandBadgeRow}>
+              <Image
+                source={require("../../assets/albabyte-logo.jpg")}
+                style={styles.headerLogo}
+              />
+              <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.text }]}>
+                AlbaByte
+              </Text>
+            </View>
           )}
         </View>
 
@@ -507,20 +532,29 @@ export default function WorkspaceScreen() {
                       isUser ? styles.userMsgWrap : styles.aiMsgWrap,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.msgBubble,
-                        isUser ? styles.userBubble : styles.aiBubble,
-                      ]}
-                    >
-                      {isUser ? (
+                    {isUser ? (
+                      <LinearGradient
+                        colors={palette.userBubbleGradient}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={[styles.msgBubble, styles.userBubble]}
+                      >
                         <Text selectable style={styles.userMsgText}>
                           {m.text}
                         </Text>
-                      ) : (
+                      </LinearGradient>
+                    ) : (
+                      <View style={[styles.msgBubble, styles.aiBubble]}>
+                        <View style={styles.aiBubbleHeader}>
+                          <Image
+                            source={require("../../assets/albabyte-logo.jpg")}
+                            style={styles.aiAvatar}
+                          />
+                          <Text style={styles.aiNameLabel}>AlbaByte</Text>
+                        </View>
                         <MarkdownText content={m.text} />
-                      )}
-                    </View>
+                      </View>
+                    )}
 
                     {!isUser && (
                       <View style={styles.msgActions}>
@@ -648,18 +682,25 @@ export default function WorkspaceScreen() {
                     <View style={styles.thinkingLeft}>
                       <ActivityIndicator
                         size="small"
-                        color={palette.accentSecondary}
+                        color="#a78bfa"
                       />
                       <Text style={styles.thinkingTitle}>
-                        AlbaByte is thinking...
+                        AlbaByte Thinking
                       </Text>
                     </View>
                     <Text style={styles.thinkingTimer}>{formattedElapsed}</Text>
                   </View>
 
-                  {liveSteps.length > 0 && (
-                    <View style={styles.stepsList}>
-                      {liveSteps.map((step) => (
+                  <View style={styles.stepsList}>
+                    {liveSteps.length === 0 ? (
+                      <View style={styles.stepRow}>
+                        <Sparkles size={13} color={palette.accentSecondary} />
+                        <Text style={styles.stepText}>
+                          Connecting to AlbaByte brain...
+                        </Text>
+                      </View>
+                    ) : (
+                      liveSteps.map((step) => (
                         <View key={step.id} style={styles.stepRow}>
                           {step.status === "done" ? (
                             <CheckCircle2
@@ -681,9 +722,9 @@ export default function WorkspaceScreen() {
                             </Text>
                           )}
                         </View>
-                      ))}
-                    </View>
-                  )}
+                      ))
+                    )}
+                  </View>
                 </View>
               )}
             </View>
@@ -809,6 +850,7 @@ export default function WorkspaceScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COREX_DARK.bg },
+  topGradientBar: { height: 3, width: "100%" },
   flex: { flex: 1 },
   topBar: {
     flexDirection: "row",
@@ -834,7 +876,28 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(252, 211, 77, 0.12)",
   },
   centerBadge: { flex: 1, alignItems: "center", paddingHorizontal: 8 },
-  headerTitle: { fontSize: 15, fontWeight: "700", color: COREX_DARK.text, letterSpacing: -0.3 },
+  brandBadgeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  headerLogo: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.45)",
+  },
+  headerTitle: { fontSize: 15.5, fontWeight: "700", color: COREX_DARK.text, letterSpacing: -0.3 },
+  projectPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(139, 92, 246, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.35)",
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    maxWidth: 190,
+  },
+  projectPillText: { fontSize: 12, fontWeight: "600", color: "#ddd6fe" },
   tempPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -879,15 +942,33 @@ const styles = StyleSheet.create({
   },
   userBubble: {
     maxWidth: "85%",
-    backgroundColor: "#4f46e5",
     borderBottomRightRadius: 6,
   },
   aiBubble: {
     width: "100%",
     backgroundColor: COREX_DARK.surface,
     borderWidth: 1,
-    borderColor: COREX_DARK.border,
-    borderBottomLeftRadius: 6,
+    borderColor: "rgba(255, 255, 255, 0.09)",
+    borderTopLeftRadius: 6,
+  },
+  aiBubbleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginBottom: 8,
+  },
+  aiAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.45)",
+  },
+  aiNameLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#c4b5fd",
+    letterSpacing: 0.2,
   },
   userMsgText: { color: "#ffffff", fontSize: 14.5, lineHeight: 21 },
   msgActions: {
@@ -924,11 +1005,11 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   thinkingCard: {
-    backgroundColor: COREX_DARK.surface,
+    backgroundColor: "#0c1324",
     borderWidth: 1,
-    borderColor: "rgba(6, 182, 212, 0.3)",
+    borderColor: "rgba(139, 92, 246, 0.3)",
     borderRadius: 16,
-    padding: 12,
+    padding: 13,
     gap: 8,
   },
   thinkingHeader: {
@@ -937,13 +1018,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   thinkingLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
-  thinkingTitle: { fontSize: 13, fontWeight: "600", color: COREX_DARK.text },
+  thinkingTitle: { fontSize: 12.5, fontWeight: "700", color: "#ddd6fe" },
   thinkingTimer: {
-    fontSize: 12,
-    color: COREX_DARK.accentSecondary,
+    fontSize: 11.5,
+    color: "#67e8f9",
     fontWeight: "600",
   },
-  stepsList: { gap: 5 },
+  stepsList: {
+    gap: 6,
+    paddingLeft: 10,
+    borderLeftWidth: 1.5,
+    borderLeftColor: "rgba(139, 92, 246, 0.35)",
+  },
   stepRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   stepText: { flex: 1, fontSize: 12, color: COREX_DARK.textSecondary },
   stepDur: { fontSize: 11, color: COREX_DARK.textMuted },
@@ -974,9 +1060,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    backgroundColor: COREX_DARK.surface,
+    backgroundColor: "#0d1426",
     borderWidth: 1,
-    borderColor: COREX_DARK.border,
+    borderColor: "rgba(139, 92, 246, 0.28)",
     borderRadius: 24,
   },
   plusAttachmentBtn: {

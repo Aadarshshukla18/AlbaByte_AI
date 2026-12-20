@@ -29,6 +29,7 @@ import {
   Lock,
   Unlock,
   FolderInput,
+  MoreHorizontal,
   X,
   Check,
 } from "lucide-react-native";
@@ -407,19 +408,25 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                 activeOpacity={0.8}
                 style={styles.userRow}
               >
-                <View style={styles.avatar}>
+                <LinearGradient
+                  colors={COREX_DARK.gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatar}
+                >
                   <Text style={styles.avatarText}>
                     {(user?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
                   </Text>
-                </View>
+                </LinearGradient>
                 <View style={styles.userInfo}>
                   <Text numberOfLines={1} style={styles.userName}>
-                    {user?.full_name || "User"}
+                    {user?.full_name || "AlbaByte User"}
                   </Text>
                   <Text numberOfLines={1} style={styles.userEmail}>
                     {user?.email || ""}
                   </Text>
                 </View>
+                <MoreHorizontal size={16} color={COREX_DARK.textMuted} />
               </TouchableOpacity>
             </View>
           </SafeAreaView>
