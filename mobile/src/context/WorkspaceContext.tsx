@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { AppState } from "react-native";
 import { useAuth } from "./AuthContext";
 import {
   workspaceApi,
@@ -24,6 +25,8 @@ type WorkspaceContextValue = {
   projects: ProjectItem[];
   activeChatId: string;
   activeProjectId: string | null;
+  projectWorkspaceOpen: boolean;
+  setProjectWorkspaceOpen: (open: boolean) => void;
   temporaryMode: boolean;
   setTemporaryMode: (enabled: boolean) => void;
   pendingDraft: string;
@@ -38,7 +41,13 @@ type WorkspaceContextValue = {
   startNewChat: (projectId?: string | null) => void;
   openProject: (projectId: string) => void;
   createProject: (name: string, description?: string) => Promise<void>;
+  renameProject: (projectId: string, name: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
+  addProjectFile: (
+    projectId: string,
+    file: { name: string; mimeType: string; sizeBytes?: number; data?: string; textContent?: string }
+  ) => Promise<void>;
+  removeProjectFile: (projectId: string, fileId: string) => Promise<void>;
   pinChat: (chatId: string) => Promise<void>;
   renameChat: (chatId: string, newTitle: string) => Promise<void>;
   archiveChat: (chatId: string) => Promise<void>;
@@ -56,6 +65,7 @@ type WorkspaceContextValue = {
   ) => Promise<void>;
   stopGeneration: () => void;
   regenerateLastResponse: () => Promise<void>;
+  editAndResendMessage: (messageIndex: number, newText: string) => Promise<void>;
 };
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -70,6 +80,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [activeChatId, setActiveChatId] = useState<string>(makeChatId);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [projectWorkspaceOpen, setProjectWorkspaceOpen] = useState<boolean>(false);
   const [temporaryMode, setTemporaryModeState] = useState<boolean>(false);
   const [pendingDraft, setPendingDraft] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -86,6 +97,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const activeChatIdRef = useRef<string>(activeChatId);
   const activeProjectIdRef = useRef<string | null>(activeProjectId);
   const temporaryModeRef = useRef<boolean>(temporaryMode);
+  const liveStepsRef = useRef<ThinkingStepItem[]>([]);
+  const generatingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    liveStepsRef.current = liveSteps;
+  }, [liveSteps]);
+  useEffect(() => {
+    generatingRef.current = generating;
+  }, [generating]);
 
   useEffect(() => {
     chatsRef.current = chats;
@@ -201,6 +221,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     void refreshWorkspace();
   }, [refreshWorkspace]);
 
+  // Real-time cloud sync when returning to app from background (matching Web focus sync)
+  useEffect(() => {
+    if (!token || !user) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active" && !generatingRef.current) {
+        void refreshWorkspace();
+      }
+    });
+    return () => sub.remove();
+  }, [token, user, refreshWorkspace]);
+
   const setTemporaryMode = useCallback((enabled: boolean) => {
     if (abortRef.current) {
       abortRef.current();
@@ -228,6 +259,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const found = chatsRef.current.find((c) => c.id === chatId);
       setActiveChatId(chatId);
       setActiveProjectId(found?.projectId || null);
+      setProjectWorkspaceOpen(false);
       setMessages(found?.messages || []);
     },
     []
@@ -245,6 +277,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       temporaryModeRef.current ? `temp-${Date.now()}` : makeChatId()
     );
     setActiveProjectId(temporaryModeRef.current ? null : projectId);
+    setProjectWorkspaceOpen(false);
     setMessages([]);
   }, []);
 
@@ -256,7 +289,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     stopTimer();
     setGenerating(false);
     setLiveSteps([]);
+    setTemporaryModeState(false);
     setActiveProjectId(projectId);
+    setProjectWorkspaceOpen(true);
     setActiveChatId(makeChatId());
     setMessages([]);
   }, []);
@@ -266,7 +301,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (!token || !name.trim()) return;
       const res = await workspaceApi.createProject(token, name.trim(), description.trim());
       if (Array.isArray(res.projects)) setProjects(res.projects);
-      if (res.project?.id) setActiveProjectId(res.project.id);
+      if (res.project?.id) {
+        setActiveProjectId(res.project.id);
+        setProjectWorkspaceOpen(true);
+      }
+    },
+    [token]
+  );
+
+  const renameProject = useCallback(
+    async (projectId: string, name: string) => {
+      if (!token || !name.trim()) return;
+      const res = await workspaceApi.renameProject(token, projectId, name.trim());
+      if (Array.isArray(res.projects)) setProjects(res.projects);
     },
     [token]
   );
@@ -276,9 +323,33 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (!token) return;
       const res = await workspaceApi.deleteProject(token, projectId);
       if (Array.isArray(res.projects)) setProjects(res.projects);
-      if (activeProjectId === projectId) setActiveProjectId(null);
+      if (activeProjectId === projectId) {
+        setActiveProjectId(null);
+        setProjectWorkspaceOpen(false);
+      }
     },
     [token, activeProjectId]
+  );
+
+  const addProjectFile = useCallback(
+    async (
+      projectId: string,
+      file: { name: string; mimeType: string; sizeBytes?: number; data?: string; textContent?: string }
+    ) => {
+      if (!token) return;
+      const res = await workspaceApi.addProjectFile(token, projectId, file);
+      if (Array.isArray(res.projects)) setProjects(res.projects);
+    },
+    [token]
+  );
+
+  const removeProjectFile = useCallback(
+    async (projectId: string, fileId: string) => {
+      if (!token) return;
+      const res = await workspaceApi.removeProjectFile(token, projectId, fileId);
+      if (Array.isArray(res.projects)) setProjects(res.projects);
+    },
+    [token]
   );
 
   const commitMessagesAndMaybeTitle = useCallback(
@@ -412,6 +483,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ? overrideBaseMessages
         : [...base, { role: "user", text: displayText }];
 
+      setProjectWorkspaceOpen(false);
       setMessages(withUser);
       setGenerating(true);
       setLiveSteps([]);
@@ -517,12 +589,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             stopTimer();
             abortRef.current = null;
             setGenerating(false);
+            const capturedSteps = liveStepsRef.current.map((s) => ({
+              id: s.id,
+              label: s.label,
+              durationMs: s.durationMs,
+            }));
             setLiveSteps([]);
 
             const assistantMsg: ChatMessageItem = {
               role: "assistant",
               text: reply || "Done.",
               thinkingTotalMs: totalMs || Date.now() - startedAt,
+              thinkingSteps: capturedSteps.length > 0 ? capturedSteps : undefined,
             };
             const finalMsgs = [...withUser, assistantMsg];
             setMessages(finalMsgs);
@@ -564,6 +642,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const baseMsgs = messages.slice(0, actualIdx + 1);
     await sendMessage(userMsg.text, baseMsgs);
   }, [generating, messages, sendMessage]);
+
+  const editAndResendMessage = useCallback(
+    async (messageIndex: number, newText: string) => {
+      const clean = newText.trim();
+      if (generating || !clean || messageIndex < 0 || messageIndex >= messages.length) return;
+      const baseMsgs: ChatMessageItem[] = [
+        ...messages.slice(0, messageIndex),
+        { ...messages[messageIndex], role: "user", text: clean },
+      ];
+      await sendMessage(clean, baseMsgs);
+    },
+    [generating, messages, sendMessage]
+  );
 
   const pinChat = useCallback(
     async (chatId: string) => {
@@ -671,6 +762,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         projects,
         activeChatId,
         activeProjectId,
+        projectWorkspaceOpen,
+        setProjectWorkspaceOpen,
         temporaryMode,
         setTemporaryMode,
         pendingDraft,
@@ -685,7 +778,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         startNewChat,
         openProject,
         createProject,
+        renameProject,
         deleteProject,
+        addProjectFile,
+        removeProjectFile,
         pinChat,
         renameChat,
         archiveChat,
@@ -703,6 +799,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ) => sendMessage(t, undefined, atts),
         stopGeneration,
         regenerateLastResponse,
+        editAndResendMessage,
       }}
     >
       {children}

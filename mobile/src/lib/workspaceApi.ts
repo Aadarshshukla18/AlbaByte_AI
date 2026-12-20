@@ -6,6 +6,7 @@ export type ChatMessageItem = {
   feedback?: "up" | "down";
   feedbackReason?: string;
   thinkingTotalMs?: number;
+  thinkingSteps?: Array<{ id: string; label: string; durationMs?: number }>;
   aborted?: boolean;
   attachments?: Array<{
     name: string;
@@ -96,5 +97,26 @@ export const workspaceApi = {
       method: "POST",
       token,
       body: JSON.stringify({ action: "delete", projectId }),
+    }),
+
+  addProjectFile: (
+    token: string,
+    projectId: string,
+    file: { name: string; mimeType: string; sizeBytes?: number; data?: string; textContent?: string }
+  ) =>
+    apiRequest<{ file: ProjectFileItem; projects: ProjectItem[]; synced: boolean }>(
+      "/api/corex/projects",
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({ action: "add_file", projectId, file }),
+      }
+    ),
+
+  removeProjectFile: (token: string, projectId: string, fileId: string) =>
+    apiRequest<{ projects: ProjectItem[]; synced: boolean }>("/api/corex/projects", {
+      method: "POST",
+      token,
+      body: JSON.stringify({ action: "remove_file", projectId, fileId }),
     }),
 };

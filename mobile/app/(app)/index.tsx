@@ -35,6 +35,10 @@ import {
   Sparkles,
   Paperclip,
   FolderOpen,
+  Pencil,
+  ArrowDown,
+  ChevronDown,
+  ChevronUp,
   X as CloseIcon,
 } from "lucide-react-native";
 import { COREX_DARK } from "../../src/theme/colors";
@@ -57,6 +61,8 @@ import ChatActionsModal from "../../src/components/ChatActionsModal";
 import FeedbackModal from "../../src/components/FeedbackModal";
 import HomeGreeting from "../../src/components/HomeGreeting";
 import AttachmentModal, { PickedAttachment } from "../../src/components/AttachmentModal";
+import ProjectWorkspaceView from "../../src/components/ProjectWorkspaceView";
+import DeliverableCard, { tryParseDeliverable } from "../../src/components/DeliverableCard";
 
 export default function WorkspaceScreen() {
   const { user, token, loading: authLoading } = useAuth();
@@ -66,6 +72,8 @@ export default function WorkspaceScreen() {
     projects,
     activeChatId,
     activeProjectId,
+    projectWorkspaceOpen,
+    setProjectWorkspaceOpen,
     temporaryMode,
     setTemporaryMode,
     pendingDraft,
@@ -76,15 +84,24 @@ export default function WorkspaceScreen() {
     thinkingElapsedMs,
     startNewChat,
     selectChat,
+    openProject,
+    addProjectFile,
+    removeProjectFile,
+    assignChatToProject,
     sendMessage,
     stopGeneration,
     regenerateLastResponse,
+    editAndResendMessage,
   } = useWorkspace();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [attachmentModalOpen, setAttachmentModalOpen] = useState(false);
-  const [selectedAttachment, setSelectedAttachment] = useState<PickedAttachment | null>(null);
+  const [selectedAttachments, setSelectedAttachments] = useState<PickedAttachment[]>([]);
+  const [editingUserIdx, setEditingUserIdx] = useState<number | null>(null);
+  const [editingUserText, setEditingUserText] = useState("");
+  const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const [selectedShareMessages, setSelectedShareMessages] = useState<
     ChatMessageItem[] | null
@@ -190,54 +207,59 @@ export default function WorkspaceScreen() {
   const handleSend = async () => {
     if (generating) return;
     const correctedDraft = smartAutocorrectText(draft.trim());
-    const pendingAtt = selectedAttachment;
-    if (!correctedDraft && !pendingAtt) return;
+    const pendingAtts = selectedAttachments;
+    if (!correctedDraft && pendingAtts.length === 0) return;
 
     setDraft("");
-    setSelectedAttachment(null);
+    setSelectedAttachments([]);
 
     let payloadAttachments:
       | Array<{ name: string; mimeType: string; data?: string; textContent?: string }>
       | undefined;
 
-    if (pendingAtt) {
-      const mime = pendingAtt.mimeType || "application/octet-stream";
-      try {
-        const resp = await fetch(pendingAtt.uri);
-        const blob = await resp.blob();
-        const isText =
-          mime.startsWith("text/") ||
-          mime.includes("json") ||
-          mime.includes("csv") ||
-          /\.(txt|md|csv|json|js|ts|py|html|css)$/i.test(pendingAtt.name);
+    if (pendingAtts.length > 0) {
+      payloadAttachments = [];
+      for (const att of pendingAtts.slice(0, 6)) {
+        const mime = att.mimeType || "application/octet-stream";
+        try {
+          const resp = await fetch(att.uri);
+          const blob = await resp.blob();
+          const isText =
+            mime.startsWith("text/") ||
+            mime.includes("json") ||
+            mime.includes("csv") ||
+            /\.(txt|md|csv|json|js|ts|py|html|css)$/i.test(att.name);
 
-        if (isText) {
-          const textContent = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(String(reader.result || "").slice(0, 24000));
-            reader.onerror = () => resolve("");
-            reader.readAsText(blob);
-          });
-          payloadAttachments = [{ name: pendingAtt.name, mimeType: mime, textContent }];
-        } else {
-          const dataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(String(reader.result || ""));
-            reader.onerror = () => resolve("");
-            reader.readAsDataURL(blob);
-          });
-          const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-          payloadAttachments = [{ name: pendingAtt.name, mimeType: mime, data: base64 }];
+          if (isText) {
+            const textContent = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(String(reader.result || "").slice(0, 24000));
+              reader.onerror = () => resolve("");
+              reader.readAsText(blob);
+            });
+            payloadAttachments.push({ name: att.name, mimeType: mime, textContent });
+          } else {
+            const dataUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(String(reader.result || ""));
+              reader.onerror = () => resolve("");
+              reader.readAsDataURL(blob);
+            });
+            const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+            payloadAttachments.push({ name: att.name, mimeType: mime, data: base64 });
+          }
+        } catch {
+          payloadAttachments.push({ name: att.name, mimeType: mime });
         }
-      } catch {
-        payloadAttachments = [{ name: pendingAtt.name, mimeType: mime }];
       }
     }
 
-    void sendMessage(
-      correctedDraft || `Analyze ${pendingAtt?.name || "attached file"}`,
-      payloadAttachments
-    );
+    const fallbackLabel =
+      pendingAtts.length === 1
+        ? `Analyze ${pendingAtts[0].name}`
+        : `Analyze ${pendingAtts.length} attached files`;
+
+    void sendMessage(correctedDraft || fallbackLabel, payloadAttachments);
   };
 
   const handleToggleMic = async () => {
@@ -394,7 +416,9 @@ export default function WorkspaceScreen() {
       <AttachmentModal
         visible={attachmentModalOpen}
         onClose={() => setAttachmentModalOpen(false)}
-        onSelectAttachment={(att) => setSelectedAttachment(att)}
+        onSelectAttachment={(att) =>
+          setSelectedAttachments((prev) => [...prev, att].slice(0, 6))
+        }
       />
 
       <FeedbackModal
@@ -426,12 +450,15 @@ export default function WorkspaceScreen() {
               <Text style={styles.tempPillText}>Temporary Chat</Text>
             </View>
           ) : activeProject ? (
-            <View style={styles.projectPill}>
+            <TouchableOpacity
+              onPress={() => openProject(activeProject.id)}
+              style={styles.projectPill}
+            >
               <FolderOpen size={13} color="#22d3ee" />
               <Text numberOfLines={1} style={styles.projectPillText}>
                 {activeProject.name}
               </Text>
-            </View>
+            </TouchableOpacity>
           ) : (
             <View style={styles.brandBadgeRow}>
               <Image
@@ -512,9 +539,16 @@ export default function WorkspaceScreen() {
           style={styles.flex}
           contentContainerStyle={[
             styles.bodyContent,
-            messages.length > 0 && styles.bodyContentTop,
+            (messages.length > 0 || (projectWorkspaceOpen && !!activeProject)) && styles.bodyContentTop,
           ]}
           keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={120}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            const distFromBottom =
+              contentSize.height - (contentOffset.y + layoutMeasurement.height);
+            setShowScrollBottom(distFromBottom > 140 && messages.length > 0);
+          }}
         >
           {messages.length > 0 ? (
             <View style={styles.messagesList}>
@@ -523,6 +557,9 @@ export default function WorkspaceScreen() {
                 const isLastAssistant = !isUser && i === lastAssistantIdx;
                 const isCopied = copiedIdx === i;
                 const fb = feedbackMap[i];
+                const deliverable = !isUser ? tryParseDeliverable(m.text) : null;
+                const isEditingThis = isUser && editingUserIdx === i;
+                const isThinkingExpanded = !!expandedThinking[i];
 
                 return (
                   <View
@@ -532,17 +569,63 @@ export default function WorkspaceScreen() {
                       isUser ? styles.userMsgWrap : styles.aiMsgWrap,
                     ]}
                   >
-                    {isUser ? (
-                      <LinearGradient
-                        colors={palette.userBubbleGradient}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={[styles.msgBubble, styles.userBubble]}
-                      >
-                        <Text selectable style={styles.userMsgText}>
-                          {m.text}
-                        </Text>
-                      </LinearGradient>
+                    {isEditingThis ? (
+                      <View style={styles.editBox}>
+                        <TextInput
+                          value={editingUserText}
+                          onChangeText={setEditingUserText}
+                          multiline
+                          autoFocus
+                          style={styles.editInput}
+                        />
+                        <View style={styles.editActions}>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingUserIdx(null);
+                              setEditingUserText("");
+                            }}
+                            style={styles.editCancelBtn}
+                          >
+                            <Text style={styles.editCancelText}>Cancel</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              const next = editingUserText.trim();
+                              setEditingUserIdx(null);
+                              setEditingUserText("");
+                              if (next) void editAndResendMessage(i, next);
+                            }}
+                            style={styles.editSaveBtn}
+                          >
+                            <Text style={styles.editSaveText}>Save & Send</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : isUser ? (
+                      <>
+                        <LinearGradient
+                          colors={palette.userBubbleGradient}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={[styles.msgBubble, styles.userBubble]}
+                        >
+                          <Text selectable style={styles.userMsgText}>
+                            {m.text}
+                          </Text>
+                        </LinearGradient>
+                        {!generating && (
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingUserIdx(i);
+                              setEditingUserText(m.text);
+                            }}
+                            style={styles.userEditChip}
+                          >
+                            <Pencil size={11} color={COREX_DARK.textMuted} />
+                            <Text style={styles.userEditText}>Edit</Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
                     ) : (
                       <View style={[styles.msgBubble, styles.aiBubble]}>
                         <View style={styles.aiBubbleHeader}>
@@ -551,8 +634,47 @@ export default function WorkspaceScreen() {
                             style={styles.aiAvatar}
                           />
                           <Text style={styles.aiNameLabel}>AlbaByte</Text>
+                          {typeof m.thinkingTotalMs === "number" &&
+                            m.thinkingTotalMs > 0 && (
+                              <TouchableOpacity
+                                onPress={() =>
+                                  m.thinkingSteps && m.thinkingSteps.length > 0
+                                    ? setExpandedThinking((prev) => ({
+                                        ...prev,
+                                        [i]: !prev[i],
+                                      }))
+                                    : undefined
+                                }
+                                style={styles.thoughtPill}
+                              >
+                                <Text style={styles.thoughtPillText}>
+                                  Thought {(m.thinkingTotalMs / 1000).toFixed(1)}s
+                                </Text>
+                                {m.thinkingSteps && m.thinkingSteps.length > 0 && (
+                                  isThinkingExpanded ? (
+                                    <ChevronUp size={11} color="#67e8f9" />
+                                  ) : (
+                                    <ChevronDown size={11} color="#67e8f9" />
+                                  )
+                                )}
+                              </TouchableOpacity>
+                            )}
                         </View>
-                        <MarkdownText content={m.text} />
+                        {isThinkingExpanded && m.thinkingSteps && m.thinkingSteps.length > 0 && (
+                          <View style={styles.expandedStepsBox}>
+                            {m.thinkingSteps.map((s) => (
+                              <View key={s.id} style={styles.stepRow}>
+                                <CheckCircle2 size={11} color={COREX_DARK.success} />
+                                <Text style={styles.stepText}>{s.label}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                        {deliverable ? (
+                          <DeliverableCard item={deliverable} />
+                        ) : (
+                          <MarkdownText content={m.text} />
+                        )}
                       </View>
                     )}
 
@@ -728,23 +850,77 @@ export default function WorkspaceScreen() {
                 </View>
               )}
             </View>
+          ) : projectWorkspaceOpen && activeProject ? (
+            <ProjectWorkspaceView
+              project={activeProject}
+              chats={chats.filter(
+                (c) =>
+                  !c.archived &&
+                  (c.projectId === activeProject.id || c.project === activeProject.name)
+              )}
+              onStartNewChat={() => setProjectWorkspaceOpen(false)}
+              onSelectChat={(id) => selectChat(id)}
+              onRemoveChatFromProject={(id) => void assignChatToProject(id, null)}
+              onUploadFile={(file) => addProjectFile(activeProject.id, file)}
+              onDeleteFile={(fileId) => removeProjectFile(activeProject.id, fileId)}
+            />
           ) : (
             /* Requirement 1: Replace Homepage Welcome Dashboard with Time-Based Greeting System */
             <HomeGreeting />
           )}
         </ScrollView>
 
-        {/* Attachment Pill Preview if chosen */}
-        {selectedAttachment && (
-          <View style={[styles.attachmentPreviewBar, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-            <Paperclip size={14} color={palette.accentSecondary} />
-            <Text numberOfLines={1} style={[styles.attachmentPreviewText, { color: palette.text }]}>
-              {selectedAttachment.name}
-            </Text>
-            <TouchableOpacity onPress={() => setSelectedAttachment(null)} style={styles.removeAttachmentBtn}>
-              <CloseIcon size={14} color={palette.textMuted} />
-            </TouchableOpacity>
-          </View>
+        {/* Floating Scroll-to-Bottom Button (Matching Web) */}
+        {showScrollBottom && (
+          <TouchableOpacity
+            onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            style={styles.scrollBottomBtn}
+            accessibilityLabel="Scroll to bottom"
+          >
+            <ArrowDown size={16} color="#fff" />
+          </TouchableOpacity>
+        )}
+
+        {/* Multi-Attachment Chips Preview Strip */}
+        {selectedAttachments.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.attachmentsStrip}
+          >
+            {selectedAttachments.map((att, idx) => {
+              const isImg = (att.mimeType || "").startsWith("image/");
+              return (
+                <View
+                  key={`${att.name}-${idx}`}
+                  style={[
+                    styles.attachmentPreviewChip,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                >
+                  {isImg ? (
+                    <Image source={{ uri: att.uri }} style={styles.attThumb} />
+                  ) : (
+                    <Paperclip size={13} color={palette.accentSecondary} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.attachmentPreviewText, { color: palette.text }]}
+                  >
+                    {att.name}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setSelectedAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    style={styles.removeAttachmentBtn}
+                  >
+                    <CloseIcon size={13} color={palette.textMuted} />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </ScrollView>
         )}
 
         {/* Requirement 2: Redesigned Chat Input Toolbar
@@ -824,11 +1000,11 @@ export default function WorkspaceScreen() {
           ) : (
             <TouchableOpacity
               onPress={handleSend}
-              disabled={!draft.trim() && !selectedAttachment}
+              disabled={!draft.trim() && selectedAttachments.length === 0}
               activeOpacity={0.85}
               style={[
                 styles.sendWrap,
-                !draft.trim() && !selectedAttachment && styles.sendWrapDisabled,
+                !draft.trim() && selectedAttachments.length === 0 && styles.sendWrapDisabled,
               ]}
               accessibilityLabel="Send message"
             >
@@ -1043,6 +1219,101 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
+  },
+  attachmentsStrip: {
+    paddingHorizontal: 14,
+    paddingBottom: 6,
+    gap: 8,
+    alignItems: "center",
+  },
+  attachmentPreviewChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    maxWidth: 190,
+  },
+  attThumb: { width: 22, height: 22, borderRadius: 6 },
+  scrollBottomBtn: {
+    position: "absolute",
+    right: 16,
+    bottom: 76,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#141926",
+    borderWidth: 1,
+    borderColor: "rgba(139,92,246,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 6,
+    zIndex: 20,
+  },
+  userEditChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  userEditText: { fontSize: 11, color: COREX_DARK.textMuted },
+  editBox: {
+    width: "92%",
+    backgroundColor: "#0d1426",
+    borderWidth: 1,
+    borderColor: "rgba(139,92,246,0.45)",
+    borderRadius: 14,
+    padding: 10,
+    gap: 8,
+  },
+  editInput: {
+    color: "#fff",
+    fontSize: 14,
+    lineHeight: 20,
+    minHeight: 44,
+    maxHeight: 140,
+  },
+  editActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  editCancelBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  editCancelText: { fontSize: 12, color: "#cbd5e1", fontWeight: "600" },
+  editSaveBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#7c3aed",
+  },
+  editSaveText: { fontSize: 12, color: "#fff", fontWeight: "700" },
+  thoughtPill: {
+    marginLeft: "auto",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: "rgba(6,182,212,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(6,182,212,0.28)",
+  },
+  thoughtPillText: { fontSize: 10.5, color: "#67e8f9", fontWeight: "600" },
+  expandedStepsBox: {
+    marginBottom: 8,
+    paddingLeft: 8,
+    borderLeftWidth: 1.5,
+    borderLeftColor: "rgba(139,92,246,0.35)",
+    gap: 4,
   },
   attachmentPreviewText: {
     flex: 1,

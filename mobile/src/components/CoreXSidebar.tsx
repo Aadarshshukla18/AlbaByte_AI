@@ -55,6 +55,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
     startNewChat,
     openProject,
     createProject,
+    renameProject,
     deleteProject,
     pinChat,
     renameChat,
@@ -71,6 +72,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
   const [contextChat, setContextChat] = useState<any | null>(null);
   const [renameModalVisible, setRenameModalVisible] = useState(false);
   const [renameInput, setRenameInput] = useState("");
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [projectPickerVisible, setProjectPickerVisible] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
 
@@ -273,6 +275,18 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                         >
                           {proj.name}
                         </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setContextChat(null);
+                          setRenamingProjectId(proj.id);
+                          setRenameInput(proj.name);
+                          setRenameModalVisible(true);
+                        }}
+                        style={styles.deleteIconBtn}
+                        accessibilityLabel="Rename project"
+                      >
+                        <Pencil size={13} color={COREX_DARK.textMuted} />
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() =>
@@ -588,11 +602,13 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
           onPress={() => setRenameModalVisible(false)}
         >
           <View style={styles.dialogCard}>
-            <Text style={styles.dialogTitle}>Rename Conversation</Text>
+            <Text style={styles.dialogTitle}>
+              {renamingProjectId ? "Rename Project" : "Rename Conversation"}
+            </Text>
             <TextInput
               value={renameInput}
               onChangeText={setRenameInput}
-              placeholder="Enter new conversation title"
+              placeholder={renamingProjectId ? "Enter new project name" : "Enter new conversation title"}
               placeholderTextColor={COREX_DARK.textMuted}
               style={styles.dialogInput}
               autoFocus
@@ -601,17 +617,23 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
             <View style={styles.dialogBtnRow}>
               <TouchableOpacity
                 style={styles.dialogCancelBtn}
-                onPress={() => setRenameModalVisible(false)}
+                onPress={() => {
+                  setRenameModalVisible(false);
+                  setRenamingProjectId(null);
+                }}
               >
                 <Text style={styles.dialogCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.dialogSaveBtn}
                 onPress={async () => {
-                  if (contextChat && renameInput.trim()) {
+                  if (renamingProjectId && renameInput.trim()) {
+                    await renameProject(renamingProjectId, renameInput.trim());
+                  } else if (contextChat && renameInput.trim()) {
                     await renameChat(contextChat.id, renameInput.trim());
                   }
                   setRenameModalVisible(false);
+                  setRenamingProjectId(null);
                   setContextChat(null);
                 }}
               >
