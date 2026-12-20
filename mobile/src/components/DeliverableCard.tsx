@@ -6,13 +6,25 @@ import {
   StyleSheet,
   Image,
   Modal,
+  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import { FileText, Download, Maximize2, X, Image as ImageIcon } from "lucide-react-native";
+import { Paths, File as ExpoFile } from "expo-file-system";
+import {
+  FileText,
+  Download,
+  Maximize2,
+  X,
+  Image as ImageIcon,
+  Eye,
+  Table,
+  Presentation,
+} from "lucide-react-native";
 import { COREX_DARK } from "../theme/colors";
+import { COREX_CONFIG } from "../lib/config";
 
 export type DeliverablePayload = {
   type: "generated_deliverable";
@@ -52,6 +64,15 @@ function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
+function sanitizeFileName(raw: string): string {
+  return (
+    String(raw || "albabyte_file")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 42) || "albabyte_file"
+  );
+}
+
 function buildDeliverableHtml(item: DeliverablePayload): string {
   const sectionsHtml = (item.sections || [])
     .map(
@@ -71,7 +92,7 @@ function buildDeliverableHtml(item: DeliverablePayload): string {
   const slidesHtml = (item.slides || [])
     .map(
       (sl, idx) => `
-      <div class="sec">
+      <div class="sec slide">
         <h2>Slide ${idx + 1}: ${escapeHtml(sl.title || "")}</h2>
         ${
           Array.isArray(sl.bullets)
@@ -114,6 +135,7 @@ function buildDeliverableHtml(item: DeliverablePayload): string {
     h1 { color: #1e1b4b; font-size: 22px; margin-bottom: 4px; }
     .sub { color: #64748b; font-size: 12px; margin-bottom: 18px; }
     .sec { margin-bottom: 16px; page-break-inside: avoid; }
+    .slide { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #f8fafc; }
     h2 { font-size: 15px; color: #312e81; margin-bottom: 6px; }
     p, li { font-size: 13px; line-height: 1.55; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
@@ -128,9 +150,46 @@ function buildDeliverableHtml(item: DeliverablePayload): string {
   </body></html>`;
 }
 
+function buildCsvFromSheets(item: DeliverablePayload): string {
+  const sheet = item.sheets?.[0];
+  if (!sheet) return `Title,Summary\n"${item.title || "AlbaByte"}","${item.summary || ""}"`;
+  const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const lines: string[] = [];
+  if (Array.isArray(sheet.headers) && sheet.headers.length > 0) {
+    lines.push(sheet.headers.map(escapeCsv).join(","));
+  }
+  for (const row of sheet.rows || []) {
+    lines.push((Array.isArray(row) ? row : [row]).map(escapeCsv).join(","));
+  }
+  return lines.join("\n");
+}
+
+function buildMarkdownForDocx(item: DeliverablePayload): string {
+  const parts: string[] = [];
+  if (item.subtitle) parts.push(`_${item.subtitle}_`);
+  if (item.summary) parts.push(item.summary);
+  for (const s of item.sections || []) {
+    if (s.heading) parts.push(`## ${s.heading}`);
+    if (s.body) parts.push(s.body);
+    if (Array.isArray(s.bullets)) {
+      parts.push(s.bullets.map((b) => `- ${b}`).join("\n"));
+    }
+  }
+  for (const sl of item.slides || []) {
+    if (sl.title) parts.push(`## ${sl.title}`);
+    if (Array.isArray(sl.bullets)) {
+      parts.push(sl.bullets.map((b) => `- ${b}`).join("\n"));
+    }
+  }
+  return parts.join("\n\n") || item.title || "AlbaByte Document";
+}
+
 export default function DeliverableCard({ item }: { item: DeliverablePayload }) {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+
+  const fmt = (item.format || "pdf").toLowerCase();
+  const baseName = sanitizeFileName(item.title || "albabyte_deliverable");
 
   const imageUri =
     item.imageUrl ||
@@ -140,35 +199,102 @@ export default function DeliverableCard({ item }: { item: DeliverablePayload }) 
         : `data:${item.mimeType || "image/png"};base64,${item.imageBase64}`
       : "");
 
-  const handleExportPdf = async () => {
+  const handleDownload = async () => {
     setExporting(true);
     try {
-      const html = imageUri
-        ? `<!DOCTYPE html><html><body style="margin:0;padding:20px;background:#060a14;text-align:center;"><h2 style="color:#fff;font-family:sans-serif;">${escapeHtml(
-            item.title || "AlbaByte Image"
-          )}</h2><img src="${imageUri}" style="max-width:100%;border-radius:12px;" /></body></html>`
-        : buildDeliverableHtml(item);
-      const { uri } = await Print.printToFileAsync({ html });
       const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(uri, {
-          mimeType: "application/pdf",
-          dialogTitle: item.title || "AlbaByte Deliverable",
-        });
+      if (!canShare) {
+        throw new Error("Sharing is not available on this device.");
       }
+
+      // 1. Real PNG image download
+      if (fmt === "image" && imageUri) {
+        const base64Data = imageUri.includes(",") ? imageUri.split(",")[1] : imageUri;
+        const binary = atob(base64Data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const outFile = new ExpoFile(Paths.cache, `${baseName}.png`);
+        outFile.create({ overwrite: true });
+        outFile.write(bytes);
+        await Sharing.shareAsync(outFile.uri, {
+          mimeType: "image/png",
+          dialogTitle: `${item.title || "AlbaByte Image"}.png`,
+        });
+        return;
+      }
+
+      // 2. Real Word (.docx) download via /api/corex/export-docx
+      if (fmt === "docs" || fmt === "doc" || fmt === "docx") {
+        const resp = await fetch(`${COREX_CONFIG.apiBaseUrl}/api/corex/export-docx`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: item.title || "AlbaByte Document",
+            messages: [{ role: "assistant", text: buildMarkdownForDocx(item) }],
+          }),
+        });
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          const outFile = new ExpoFile(Paths.cache, `${baseName}.docx`);
+          outFile.create({ overwrite: true });
+          outFile.write(new Uint8Array(buf));
+          await Sharing.shareAsync(outFile.uri, {
+            mimeType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            dialogTitle: `${item.title || "AlbaByte Document"}.docx`,
+          });
+          return;
+        }
+      }
+
+      // 3. Real Spreadsheet (.csv) download for Excel deliverables
+      if (fmt === "excel" || fmt === "xlsx" || fmt === "csv") {
+        const csv = buildCsvFromSheets(item);
+        const outFile = new ExpoFile(Paths.cache, `${baseName}.csv`);
+        outFile.create({ overwrite: true });
+        outFile.write(csv);
+        await Sharing.shareAsync(outFile.uri, {
+          mimeType: "text/csv",
+          dialogTitle: `${item.title || "AlbaByte Spreadsheet"}.csv`,
+        });
+        return;
+      }
+
+      // 4. Styled PDF download for PDF / PPT / fallback
+      const html = buildDeliverableHtml(item);
+      const { uri } = await Print.printToFileAsync({ html });
+      await Sharing.shareAsync(uri, {
+        mimeType: "application/pdf",
+        dialogTitle: `${item.title || "AlbaByte Document"}.pdf`,
+      });
     } catch (e: any) {
-      Alert.alert("Export Error", e?.message || "Could not export deliverable.");
+      Alert.alert("Download Error", e?.message || "Could not export deliverable.");
     } finally {
       setExporting(false);
     }
   };
 
+  const downloadLabel =
+    fmt === "image"
+      ? "Download PNG"
+      : fmt === "docs" || fmt === "docx"
+      ? "Download DOCX"
+      : fmt === "excel" || fmt === "xlsx"
+      ? "Download CSV / Sheet"
+      : fmt === "ppt"
+      ? "Download Slides (PDF)"
+      : "Download PDF";
+
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
         <View style={styles.iconWrap}>
-          {item.format === "image" ? (
+          {fmt === "image" ? (
             <ImageIcon size={16} color="#67e8f9" />
+          ) : fmt === "excel" ? (
+            <Table size={16} color="#34d399" />
+          ) : fmt === "ppt" ? (
+            <Presentation size={16} color="#fbbf24" />
           ) : (
             <FileText size={16} color="#a78bfa" />
           )}
@@ -178,7 +304,7 @@ export default function DeliverableCard({ item }: { item: DeliverablePayload }) 
             {item.title || "Generated Deliverable"}
           </Text>
           <Text style={styles.badge}>
-            {(item.format || "file").toUpperCase()} • AlbaByte Deliverable
+            {fmt.toUpperCase()} • AlbaByte Deliverable
           </Text>
         </View>
       </View>
@@ -186,60 +312,125 @@ export default function DeliverableCard({ item }: { item: DeliverablePayload }) 
       {imageUri ? (
         <TouchableOpacity
           activeOpacity={0.9}
-          onPress={() => setLightboxOpen(true)}
+          onPress={() => setPreviewOpen(true)}
           style={styles.imgWrap}
         >
           <Image source={{ uri: imageUri }} style={styles.img} resizeMode="cover" />
           <View style={styles.zoomPill}>
             <Maximize2 size={12} color="#fff" />
-            <Text style={styles.zoomText}>View Fullscreen</Text>
+            <Text style={styles.zoomText}>Preview</Text>
           </View>
         </TouchableOpacity>
-      ) : (
-        item.summary ? (
-          <Text numberOfLines={4} style={styles.summary}>
-            {item.summary}
-          </Text>
-        ) : null
-      )}
+      ) : item.summary ? (
+        <Text numberOfLines={4} style={styles.summary}>
+          {item.summary}
+        </Text>
+      ) : null}
 
-      <TouchableOpacity
-        onPress={() => void handleExportPdf()}
-        disabled={exporting}
-        style={styles.downloadBtn}
-      >
-        {exporting ? (
-          <ActivityIndicator size="small" color="#fff" />
-        ) : (
-          <>
-            <Download size={14} color="#fff" />
-            <Text style={styles.downloadText}>Download / Share</Text>
-          </>
-        )}
-      </TouchableOpacity>
-
-      {imageUri ? (
-        <Modal
-          visible={lightboxOpen}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setLightboxOpen(false)}
+      <View style={styles.btnRow}>
+        <TouchableOpacity
+          onPress={() => setPreviewOpen(true)}
+          style={styles.previewBtn}
         >
-          <View style={styles.lightbox}>
+          <Eye size={14} color="#cbd5e1" />
+          <Text style={styles.previewText}>Preview</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => void handleDownload()}
+          disabled={exporting}
+          style={styles.downloadBtn}
+        >
+          {exporting ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <>
+              <Download size={14} color="#fff" />
+              <Text style={styles.downloadText}>{downloadLabel}</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Fullscreen Preview Modal (Matching Web FilePreviewModal) */}
+      <Modal
+        visible={previewOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewOpen(false)}
+      >
+        <View style={styles.lightbox}>
+          <View style={styles.previewHeader}>
+            <Text numberOfLines={1} style={styles.previewHeaderTitle}>
+              {item.title || "Preview"}
+            </Text>
             <TouchableOpacity
-              onPress={() => setLightboxOpen(false)}
+              onPress={() => setPreviewOpen(false)}
               style={styles.lightboxClose}
             >
-              <X size={22} color="#fff" />
+              <X size={18} color="#fff" />
             </TouchableOpacity>
+          </View>
+
+          {imageUri ? (
             <Image
               source={{ uri: imageUri }}
               style={styles.lightboxImg}
               resizeMode="contain"
             />
-          </View>
-        </Modal>
-      ) : null}
+          ) : (
+            <ScrollView
+              style={styles.docPreviewScroll}
+              contentContainerStyle={styles.docPreviewContent}
+            >
+              {item.subtitle ? (
+                <Text style={styles.docSub}>{item.subtitle}</Text>
+              ) : null}
+              {item.summary ? (
+                <Text style={styles.docBody}>{item.summary}</Text>
+              ) : null}
+              {(item.sections || []).map((s, idx) => (
+                <View key={idx} style={styles.docSec}>
+                  {s.heading ? <Text style={styles.docH2}>{s.heading}</Text> : null}
+                  {s.body ? <Text style={styles.docBody}>{s.body}</Text> : null}
+                  {(s.bullets || []).map((b, bi) => (
+                    <Text key={bi} style={styles.docBullet}>
+                      • {b}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              {(item.slides || []).map((sl, idx) => (
+                <View key={idx} style={styles.docSlide}>
+                  <Text style={styles.docH2}>
+                    Slide {idx + 1}: {sl.title || ""}
+                  </Text>
+                  {(sl.bullets || []).map((b, bi) => (
+                    <Text key={bi} style={styles.docBullet}>
+                      • {b}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              {(item.sheets || []).map((sh, idx) => (
+                <View key={idx} style={styles.docSec}>
+                  <Text style={styles.docH2}>{sh.name || "Sheet"}</Text>
+                  {Array.isArray(sh.headers) && (
+                    <Text style={styles.docSheetHeader}>
+                      {sh.headers.join(" | ")}
+                    </Text>
+                  )}
+                  {(sh.rows || []).slice(0, 30).map((r, ri) => (
+                    <Text key={ri} style={styles.docBody}>
+                      {(Array.isArray(r) ? r : [r]).join(" | ")}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -281,7 +472,22 @@ const styles = StyleSheet.create({
   },
   zoomText: { fontSize: 10.5, color: "#fff", fontWeight: "600" },
   summary: { fontSize: 12.5, color: COREX_DARK.textSecondary, lineHeight: 18 },
+  btnRow: { flexDirection: "row", gap: 8 },
+  previewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+  },
+  previewText: { fontSize: 12.5, fontWeight: "600", color: "#e2e8f0" },
   downloadBtn: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -293,19 +499,50 @@ const styles = StyleSheet.create({
   downloadText: { fontSize: 12.5, fontWeight: "700", color: "#fff" },
   lightbox: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.92)",
-    justifyContent: "center",
+    backgroundColor: "rgba(6,10,20,0.96)",
+    paddingTop: 48,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+  },
+  previewHeader: {
+    flexDirection: "row",
     alignItems: "center",
-    padding: 16,
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  previewHeaderTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#fff",
+    marginRight: 10,
   },
   lightboxClose: {
-    position: "absolute",
-    top: 48,
-    right: 20,
-    padding: 10,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    zIndex: 10,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.12)",
   },
-  lightboxImg: { width: "100%", height: "80%" },
+  lightboxImg: { flex: 1, width: "100%" },
+  docPreviewScroll: {
+    flex: 1,
+    backgroundColor: "#0c1324",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  docPreviewContent: { padding: 16, gap: 12 },
+  docSub: { fontSize: 12, color: "#67e8f9", fontStyle: "italic" },
+  docSec: { gap: 6 },
+  docSlide: {
+    gap: 6,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+  },
+  docH2: { fontSize: 14.5, fontWeight: "700", color: "#ddd6fe" },
+  docBody: { fontSize: 13, color: "#cbd5e1", lineHeight: 20 },
+  docBullet: { fontSize: 13, color: "#cbd5e1", lineHeight: 20, paddingLeft: 6 },
+  docSheetHeader: { fontSize: 12.5, fontWeight: "700", color: "#67e8f9" },
 });

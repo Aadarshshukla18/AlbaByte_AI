@@ -61,6 +61,17 @@ export async function startAudioRecording(): Promise<AudioRecorder> {
   return recorder;
 }
 
+export async function cancelAudioRecording(
+  recorder: AudioRecorder
+): Promise<void> {
+  try {
+    await recorder.stop();
+  } catch {}
+  try {
+    await setAudioModeAsync({ allowsRecording: false });
+  } catch {}
+}
+
 export async function stopAndTranscribeAudio(
   recorder: AudioRecorder,
   token: string | null

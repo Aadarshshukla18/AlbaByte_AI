@@ -54,6 +54,7 @@ import {
   stopSpeech,
   startAudioRecording,
   stopAndTranscribeAudio,
+  cancelAudioRecording,
 } from "../../src/lib/voiceUtils";
 import CoreXSidebar from "../../src/components/CoreXSidebar";
 import MarkdownText from "../../src/components/MarkdownText";
@@ -63,6 +64,7 @@ import HomeGreeting from "../../src/components/HomeGreeting";
 import AttachmentModal, { PickedAttachment } from "../../src/components/AttachmentModal";
 import ProjectWorkspaceView from "../../src/components/ProjectWorkspaceView";
 import DeliverableCard, { tryParseDeliverable } from "../../src/components/DeliverableCard";
+import VoiceListeningBar from "../../src/components/VoiceListeningBar";
 
 export default function WorkspaceScreen() {
   const { user, token, loading: authLoading } = useAuth();
@@ -127,6 +129,7 @@ export default function WorkspaceScreen() {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [recording, setRecording] = useState<ActiveRecorder | null>(null);
   const [transcribing, setTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const prevGeneratingRef = useRef<boolean>(false);
@@ -262,8 +265,17 @@ export default function WorkspaceScreen() {
     void sendMessage(correctedDraft || fallbackLabel, payloadAttachments);
   };
 
+  const handleCancelMic = async () => {
+    if (!recording) return;
+    const rec = recording;
+    setRecording(null);
+    setVoiceError(null);
+    await cancelAudioRecording(rec);
+  };
+
   const handleToggleMic = async () => {
     if (transcribing) return;
+    setVoiceError(null);
     if (recording) {
       setTranscribing(true);
       try {
@@ -272,9 +284,12 @@ export default function WorkspaceScreen() {
         if (rawTranscript) {
           const transcript = smartAutocorrectText(rawTranscript);
           setDraft((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        } else {
+          setVoiceError("Could not hear anything clearly. Please try again.");
         }
-      } catch {
+      } catch (err: any) {
         setRecording(null);
+        setVoiceError(err?.message || "Voice transcription failed. Try again.");
       } finally {
         setTranscribing(false);
       }
@@ -283,7 +298,9 @@ export default function WorkspaceScreen() {
     try {
       const rec = await startAudioRecording();
       setRecording(rec);
-    } catch {}
+    } catch (err: any) {
+      setVoiceError(err?.message || "Microphone permission denied.");
+    }
   };
 
   const handleToggleSpeak = (idx: number, text: string) => {
@@ -398,6 +415,15 @@ export default function WorkspaceScreen() {
         end={{ x: 1, y: 0 }}
         style={styles.topGradientBar}
       />
+      {palette.mode === "dark" && (
+        <LinearGradient
+          colors={["rgba(139, 92, 246, 0.14)", "rgba(6, 182, 212, 0.05)", "transparent"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={styles.ambientGlow}
+        />
+      )}
       <CoreXSidebar visible={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <ChatActionsModal
@@ -614,26 +640,55 @@ export default function WorkspaceScreen() {
                           </Text>
                         </LinearGradient>
                         {!generating && (
-                          <TouchableOpacity
-                            onPress={() => {
-                              setEditingUserIdx(i);
-                              setEditingUserText(m.text);
-                            }}
-                            style={styles.userEditChip}
-                          >
-                            <Pencil size={11} color={COREX_DARK.textMuted} />
-                            <Text style={styles.userEditText}>Edit</Text>
-                          </TouchableOpacity>
+                          <View style={styles.userActionRow}>
+                            <TouchableOpacity
+                              onPress={() => void handleCopyMessage(i, m.text)}
+                              style={styles.userIconBtn}
+                              accessibilityLabel="Copy message"
+                            >
+                              {isCopied ? (
+                                <Check size={13} color={palette.success} />
+                              ) : (
+                                <Copy size={13} color={palette.textMuted} />
+                              )}
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => {
+                                setEditingUserIdx(i);
+                                setEditingUserText(m.text);
+                              }}
+                              style={styles.userIconBtn}
+                              accessibilityLabel="Edit message"
+                            >
+                              <Pencil size={13} color={palette.textMuted} />
+                            </TouchableOpacity>
+                          </View>
                         )}
                       </>
                     ) : (
-                      <View style={[styles.msgBubble, styles.aiBubble]}>
+                      <View
+                        style={[
+                          styles.msgBubble,
+                          styles.aiBubble,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
                         <View style={styles.aiBubbleHeader}>
                           <Image
                             source={require("../../assets/albabyte-logo.jpg")}
                             style={styles.aiAvatar}
                           />
-                          <Text style={styles.aiNameLabel}>AlbaByte</Text>
+                          <Text
+                            style={[
+                              styles.aiNameLabel,
+                              palette.mode === "light" && { color: "#6d28d9" },
+                            ]}
+                          >
+                            AlbaByte
+                          </Text>
                           {typeof m.thinkingTotalMs === "number" &&
                             m.thinkingTotalMs > 0 && (
                               <TouchableOpacity
@@ -645,16 +700,27 @@ export default function WorkspaceScreen() {
                                       }))
                                     : undefined
                                 }
-                                style={styles.thoughtPill}
+                                style={[
+                                  styles.thoughtPill,
+                                  palette.mode === "light" && styles.thoughtPillLight,
+                                ]}
                               >
-                                <Text style={styles.thoughtPillText}>
-                                  Thought {(m.thinkingTotalMs / 1000).toFixed(1)}s
+                                <Text
+                                  style={[
+                                    styles.thoughtPillText,
+                                    palette.mode === "light" && { color: "#6d28d9" },
+                                  ]}
+                                >
+                                  Thought for {(m.thinkingTotalMs / 1000).toFixed(1)}s
+                                  {m.thinkingSteps && m.thinkingSteps.length > 0
+                                    ? ` · ${m.thinkingSteps.length} steps`
+                                    : ""}
                                 </Text>
                                 {m.thinkingSteps && m.thinkingSteps.length > 0 && (
                                   isThinkingExpanded ? (
-                                    <ChevronUp size={11} color="#67e8f9" />
+                                    <ChevronUp size={11} color={palette.mode === "light" ? "#6d28d9" : "#c4b5fd"} />
                                   ) : (
-                                    <ChevronDown size={11} color="#67e8f9" />
+                                    <ChevronDown size={11} color={palette.mode === "light" ? "#6d28d9" : "#c4b5fd"} />
                                   )
                                 )}
                               </TouchableOpacity>
@@ -664,8 +730,20 @@ export default function WorkspaceScreen() {
                           <View style={styles.expandedStepsBox}>
                             {m.thinkingSteps.map((s) => (
                               <View key={s.id} style={styles.stepRow}>
-                                <CheckCircle2 size={11} color={COREX_DARK.success} />
-                                <Text style={styles.stepText}>{s.label}</Text>
+                                <CheckCircle2 size={11} color={palette.success} />
+                                <Text
+                                  style={[
+                                    styles.stepText,
+                                    { color: palette.textSecondary },
+                                  ]}
+                                >
+                                  {s.label}
+                                </Text>
+                                {typeof s.durationMs === "number" && (
+                                  <Text style={styles.stepDur}>
+                                    {(s.durationMs / 1000).toFixed(1)}s
+                                  </Text>
+                                )}
                               </View>
                             ))}
                           </View>
@@ -675,123 +753,117 @@ export default function WorkspaceScreen() {
                         ) : (
                           <MarkdownText content={m.text} />
                         )}
-                      </View>
-                    )}
 
-                    {!isUser && (
-                      <View style={styles.msgActions}>
-                        {typeof m.thinkingTotalMs === "number" &&
-                          m.thinkingTotalMs > 0 && (
-                            <Text style={styles.metaTime}>
-                              {(m.thinkingTotalMs / 1000).toFixed(1)}s
+                        {/* Web-Matched Action Icon Bar INSIDE Assistant Bubble */}
+                        <View
+                          style={[
+                            styles.aiFooterBar,
+                            { borderTopColor: palette.border },
+                          ]}
+                        >
+                          <View style={styles.aiFooterIcons}>
+                            <TouchableOpacity
+                              onPress={() => void handleCopyMessage(i, m.text)}
+                              style={styles.aiIconBtn}
+                              accessibilityLabel="Copy response"
+                            >
+                              {isCopied ? (
+                                <Check size={14} color={palette.success} />
+                              ) : (
+                                <Copy size={14} color={palette.textSecondary} />
+                              )}
+                            </TouchableOpacity>
+
+                            {!temporaryMode && (
+                              <>
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    void handleQuickFeedback(i, "like", m.text)
+                                  }
+                                  style={[
+                                    styles.aiIconBtn,
+                                    fb?.rating === "like" && styles.likeChipActive,
+                                  ]}
+                                  accessibilityLabel="Good response"
+                                >
+                                  <ThumbsUp
+                                    size={14}
+                                    color={
+                                      fb?.rating === "like"
+                                        ? "#34d399"
+                                        : palette.textSecondary
+                                    }
+                                  />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    void handleQuickFeedback(i, "dislike", m.text)
+                                  }
+                                  style={[
+                                    styles.aiIconBtn,
+                                    fb?.rating === "dislike" && styles.dislikeChipActive,
+                                  ]}
+                                  accessibilityLabel="Bad response"
+                                >
+                                  <ThumbsDown
+                                    size={14}
+                                    color={
+                                      fb?.rating === "dislike"
+                                        ? "#f87171"
+                                        : palette.textSecondary
+                                    }
+                                  />
+                                </TouchableOpacity>
+                              </>
+                            )}
+
+                            {isLastAssistant && !generating && (
+                              <TouchableOpacity
+                                onPress={() => void regenerateLastResponse()}
+                                style={styles.aiIconBtn}
+                                accessibilityLabel="Regenerate response"
+                              >
+                                <RotateCcw size={14} color={palette.textSecondary} />
+                              </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                              onPress={() => handleToggleSpeak(i, m.text)}
+                              style={styles.aiIconBtn}
+                              accessibilityLabel="Speak response"
+                            >
+                              {speakingIdx === i ? (
+                                <VolumeX size={14} color={palette.accentSecondary} />
+                              ) : (
+                                <Volume2 size={14} color={palette.textSecondary} />
+                              )}
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              onPress={() => {
+                                const prevUser =
+                                  i > 0 && messages[i - 1]?.role === "user"
+                                    ? [messages[i - 1], m]
+                                    : [m];
+                                setSelectedShareMessages(prevUser);
+                                setActionsOpen(true);
+                              }}
+                              style={styles.aiIconBtn}
+                              accessibilityLabel="Share response"
+                            >
+                              <Share2 size={14} color={palette.textSecondary} />
+                            </TouchableOpacity>
+                          </View>
+
+                          {fb?.rating && (
+                            <Text style={[styles.feedbackNote, { color: palette.textMuted }]}>
+                              {fb.rating === "like"
+                                ? "Thanks for the feedback!"
+                                : "Thanks, we'll improve."}
                             </Text>
                           )}
-
-                        <TouchableOpacity
-                          onPress={() => void handleCopyMessage(i, m.text)}
-                          style={styles.actionChip}
-                        >
-                          {isCopied ? (
-                            <Check size={12} color={COREX_DARK.success} />
-                          ) : (
-                            <Copy size={12} color={COREX_DARK.textSecondary} />
-                          )}
-                          <Text
-                            style={[
-                              styles.actionChipText,
-                              isCopied && { color: COREX_DARK.success },
-                            ]}
-                          >
-                            {isCopied ? "Copied" : "Copy"}
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          onPress={() => handleToggleSpeak(i, m.text)}
-                          style={styles.actionChip}
-                        >
-                          {speakingIdx === i ? (
-                            <VolumeX
-                              size={12}
-                              color={palette.accentSecondary}
-                            />
-                          ) : (
-                            <Volume2
-                              size={12}
-                              color={COREX_DARK.textSecondary}
-                            />
-                          )}
-                        </TouchableOpacity>
-
-                        {!temporaryMode && (
-                          <>
-                            <TouchableOpacity
-                              onPress={() =>
-                                void handleQuickFeedback(i, "like", m.text)
-                              }
-                              style={[
-                                styles.actionChip,
-                                fb?.rating === "like" && styles.likeChipActive,
-                              ]}
-                            >
-                              <ThumbsUp
-                                size={12}
-                                color={
-                                  fb?.rating === "like"
-                                    ? "#34d399"
-                                    : COREX_DARK.textSecondary
-                                }
-                              />
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                              onPress={() =>
-                                void handleQuickFeedback(i, "dislike", m.text)
-                              }
-                              style={[
-                                styles.actionChip,
-                                fb?.rating === "dislike" &&
-                                  styles.dislikeChipActive,
-                              ]}
-                            >
-                              <ThumbsDown
-                                size={12}
-                                color={
-                                  fb?.rating === "dislike"
-                                    ? "#f87171"
-                                    : COREX_DARK.textSecondary
-                                }
-                              />
-                            </TouchableOpacity>
-                          </>
-                        )}
-
-                        <TouchableOpacity
-                          onPress={() => {
-                            const prevUser =
-                              i > 0 && messages[i - 1]?.role === "user"
-                                ? [messages[i - 1], m]
-                                : [m];
-                            setSelectedShareMessages(prevUser);
-                            setActionsOpen(true);
-                          }}
-                          style={styles.actionChip}
-                        >
-                          <Share2 size={12} color={COREX_DARK.textSecondary} />
-                        </TouchableOpacity>
-
-                        {isLastAssistant && !generating && (
-                          <TouchableOpacity
-                            onPress={() => void regenerateLastResponse()}
-                            style={styles.actionChip}
-                          >
-                            <RotateCcw
-                              size={12}
-                              color={COREX_DARK.textSecondary}
-                            />
-                            <Text style={styles.actionChipText}>Regenerate</Text>
-                          </TouchableOpacity>
-                        )}
+                        </View>
                       </View>
                     )}
                   </View>
@@ -880,6 +952,16 @@ export default function WorkspaceScreen() {
             <ArrowDown size={16} color="#fff" />
           </TouchableOpacity>
         )}
+
+        {/* Web-Matched Animated Voice Listening & Understanding Bar */}
+        <VoiceListeningBar
+          recording={!!recording}
+          transcribing={transcribing}
+          voiceError={voiceError}
+          onCancel={() => void handleCancelMic()}
+          onDone={() => void handleToggleMic()}
+          isLight={palette.mode === "light"}
+        />
 
         {/* Multi-Attachment Chips Preview Strip */}
         {selectedAttachments.length > 0 && (
@@ -1027,6 +1109,14 @@ export default function WorkspaceScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COREX_DARK.bg },
   topGradientBar: { height: 3, width: "100%" },
+  ambientGlow: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 300,
+    zIndex: 0,
+  },
   flex: { flex: 1 },
   topBar: {
     flexDirection: "row",
@@ -1125,7 +1215,45 @@ const styles = StyleSheet.create({
     backgroundColor: COREX_DARK.surface,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.09)",
+    borderRadius: 22,
     borderTopLeftRadius: 6,
+  },
+  aiFooterBar: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  aiFooterIcons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  aiIconBtn: {
+    padding: 6,
+    borderRadius: 8,
+  },
+  feedbackNote: {
+    fontSize: 10.5,
+    fontWeight: "500",
+  },
+  userActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 4,
+    paddingRight: 4,
+  },
+  userIconBtn: {
+    padding: 5,
+    borderRadius: 8,
+  },
+  thoughtPillLight: {
+    backgroundColor: "#f5f3ff",
+    borderColor: "#c4b5fd",
   },
   aiBubbleHeader: {
     flexDirection: "row",
