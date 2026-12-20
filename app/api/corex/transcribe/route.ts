@@ -1,5 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 
+export const runtime = "nodejs";
+
 let _ai: GoogleGenAI | null = null;
 function getGenAI(): GoogleGenAI {
   if (!_ai) {
@@ -11,56 +13,129 @@ function getGenAI(): GoogleGenAI {
 }
 
 const TRANSCRIBE_MODELS = [
-  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
   "gemini-3.1-flash-lite",
-  "gemini-3.5-flash",
 ];
+
+function buildAudioPrompt(draft: string): string {
+  const draftHint = draft
+    ? `\n\nA rough live speech-to-text draft captured while speaking was:\n"${draft}"\nUse the audio as the primary source of truth, and use the draft only as a secondary hint if parts of the audio are quiet.`
+    : "";
+
+  return `You are AlbaByte's high-accuracy voice transcription and refinement engine.
+Listen carefully to the spoken audio and produce the exact, clean, natural message the user intended to send to their AI assistant AlbaByte.
+
+Rules:
+1. The speaker may speak Indian English, Hindi, or Hinglish. Write Hindi/Hinglish naturally in clean Roman script while keeping English words in proper English spelling.
+2. Understand context and fix all spelling mistakes, grammar slips, and phonetic mishearings — especially:
+   - "AlbaByte" (often misheard by browsers as "Albert", "Alba byte", "Alba bite", "Alpha byte", "All the byte", "Alba white", "Alva byte")
+   - "CoreBase" (often misheard as "core base", "corbase", "core bass")
+   - Common terms: "Hi AlbaByte", "Hello AlbaByte", "leads", "tasks", "invoices", "PDF", "Excel", "CSV", "HRMS", "GST", "WhatsApp", "email", "meeting".
+3. Preserve the user's exact meaning and tone — do not answer the prompt, do not add commentary, and do not wrap in quotes.
+4. Return ONLY the final clean, properly punctuated text. If no speech is audible and no draft exists, return an empty string.${draftHint}`;
+}
+
+function buildTextRefinePrompt(draft: string): string {
+  return `You are AlbaByte's voice transcript refinement engine.
+The user spoke to their AI assistant AlbaByte and browser speech recognition produced this rough draft:
+"${draft}"
+
+Understand the user's intended meaning and fix spelling errors, broken words, and phonetic mishearings:
+- Fix mishearings of "AlbaByte" (e.g. "Albert", "Alba byte", "Alba bite", "Alpha byte", "All the byte" when greeting or addressing the assistant -> "AlbaByte") and "CoreBase" ("core base", "corbase" -> "CoreBase").
+- Keep Hindi/Hinglish in natural clean Roman script and English in proper spelling with clean punctuation.
+- Do NOT answer the user's question and do NOT add extra commentary or quotes.
+Return ONLY the refined text.`;
+}
+
+function cleanModelOutput(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .trim();
+}
 
 export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const audio = formData.get("audio") as File | null;
+    const draft = String(formData.get("draft") || "").trim();
 
-    if (!audio) {
-      return Response.json({ error: "No audio file provided." }, { status: 400 });
+    if (!audio && !draft) {
+      return Response.json(
+        { error: "No audio or draft text provided." },
+        { status: 400 }
+      );
     }
 
-    const buffer = Buffer.from(await audio.arrayBuffer());
-    const base64Audio = buffer.toString("base64");
-    const mimeType = (audio.type || "audio/webm").split(";")[0];
+    const hasUsableAudio = Boolean(audio && audio.size >= 400);
+    let base64Audio = "";
+    let mimeType = "audio/webm";
+    if (hasUsableAudio && audio) {
+      const buffer = Buffer.from(await audio.arrayBuffer());
+      base64Audio = buffer.toString("base64");
+      mimeType = (audio.type || "audio/webm").split(";")[0] || "audio/webm";
+    }
 
-    let lastError: any;
-    for (const model of TRANSCRIBE_MODELS) {
-      try {
-        const response = await getGenAI().models.generateContent({
-          model,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Audio,
+    let lastError: any = null;
+
+    // 1. Primary: Audio + Draft refinement with Gemini
+    if (hasUsableAudio && base64Audio) {
+      for (const model of TRANSCRIBE_MODELS) {
+        try {
+          const response = await getGenAI().models.generateContent({
+            model,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: base64Audio,
+                    },
                   },
-                },
-                {
-                  text: "Transcribe the spoken audio word-for-word with high accuracy. The speaker may speak Indian English, Hindi, or Hinglish. Write Hindi/Hinglish naturally in Roman script while keeping English/CRM words in proper English spelling. Pay special attention to greetings and domain terms: 'Hi AlbaByte', 'AlbaByte', 'CoreBase', 'leads', 'tasks', 'invoices', 'HRMS', 'GST', 'follow-ups', 'attendance', 'WhatsApp', 'email', 'meeting'. Fix obvious phonetic homophones using context. Return ONLY the clean transcribed text with proper punctuation, no quotes or extra commentary. If no speech is audible, return an empty string.",
-                },
-              ],
-            },
-          ],
-        });
+                  {
+                    text: buildAudioPrompt(draft),
+                  },
+                ],
+              },
+            ],
+          });
 
-        const transcript = (response.text || "").trim();
-        return Response.json({ transcript });
-      } catch (err: any) {
-        lastError = err;
-        const msg = String(err?.message || "");
-        if (!msg.includes("429") && !msg.includes("quota") && err?.status !== 429) {
-          throw err;
+          const transcript = cleanModelOutput(response.text || "");
+          if (transcript) {
+            return Response.json({ transcript, refined: true, model });
+          }
+        } catch (err: any) {
+          lastError = err;
+          // Try next model on any error (404, 429, 400, etc.)
+          continue;
         }
       }
+    }
+
+    // 2. Fallback: Refine the rough live-speech draft text with Gemini
+    if (draft) {
+      for (const model of TRANSCRIBE_MODELS) {
+        try {
+          const response = await getGenAI().models.generateContent({
+            model,
+            contents: [{ role: "user", parts: [{ text: buildTextRefinePrompt(draft) }] }],
+          });
+
+          const transcript = cleanModelOutput(response.text || "");
+          if (transcript) {
+            return Response.json({ transcript, refined: true, model });
+          }
+        } catch (err: any) {
+          lastError = err;
+          continue;
+        }
+      }
+      // Return original draft if all models failed
+      return Response.json({ transcript: draft, refined: false });
     }
 
     throw lastError || new Error("Transcription failed.");

@@ -2937,9 +2937,8 @@ setLoading(false);
             }
             const joined = parts.join(" ");
             if (joined && listeningRef.current && !voiceCancelledRef.current) {
-              const combined = `${basePrefix}${joined}`;
-              livePreviewTextRef.current = combined;
-              setInput(combined);
+              livePreviewTextRef.current = joined;
+              setInput(`${basePrefix}${joined}`);
             }
           };
           previewRec.onerror = () => {};
@@ -2977,21 +2976,21 @@ setLoading(false);
           return;
         }
 
-        if (blob.size < 500) {
-          const fallback = livePreviewTextRef.current.trim();
-          if (fallback && voiceSessionRef.current === myVoiceSession) {
-            setInput(fallback);
-            setTimeout(() => inputRef.current?.focus(), 40);
-          } else if (!fallback) {
-            setVoiceError("No audio captured. Speak a bit longer before stopping.");
-          }
+        const draftText = livePreviewTextRef.current.trim();
+        if (blob.size < 400 && !draftText) {
+          setVoiceError("No audio captured. Speak a bit longer before stopping.");
           return;
         }
 
         setTranscribing(true);
         try {
           const fd = new FormData();
-          fd.append("audio", blob, "voice.webm");
+          if (blob.size >= 400) {
+            fd.append("audio", blob, "voice.webm");
+          }
+          if (draftText) {
+            fd.append("draft", draftText);
+          }
 
           const res = await fetch("/api/corex/transcribe", {
             method: "POST",
@@ -3000,10 +2999,9 @@ setLoading(false);
 
           if (voiceSessionRef.current !== myVoiceSession || voiceCancelledRef.current) return;
 
-          const data = await res.json();
-          const fallback = livePreviewTextRef.current.trim();
-          const raw = ((res.ok ? data?.transcript : "") || fallback).trim();
-          const corrected = smartAutocorrectText(raw);
+          const data = await res.json().catch(() => ({}));
+          const raw = ((res.ok ? data?.transcript : "") || draftText).trim();
+          const corrected = data?.refined ? raw : smartAutocorrectText(raw);
           const fullText = basePrefix ? `${basePrefix}${corrected}` : corrected;
 
           if (!fullText) {
@@ -3017,9 +3015,9 @@ setLoading(false);
           }
         } catch (err: any) {
           if (voiceSessionRef.current !== myVoiceSession || voiceCancelledRef.current) return;
-          const fallback = livePreviewTextRef.current.trim();
-          if (fallback) {
-            setInput(fallback);
+          if (draftText) {
+            const corrected = smartAutocorrectText(draftText);
+            setInput(basePrefix ? `${basePrefix}${corrected}` : corrected);
             setTimeout(() => inputRef.current?.focus(), 40);
           } else {
             setVoiceError(err?.message || "Transcription failed.");
@@ -4371,12 +4369,21 @@ useEffect(() => {
           <div className="cx-fade-up py-12 px-4 text-center flex flex-col items-center justify-center select-none">
             <div
               key={`${greetingInfo.greeting}-${userFirstName}`}
-              className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] mb-2.5 transition-opacity duration-500 ${
-                isLight ? "text-violet-700" : "text-cyan-300"
+              className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full border backdrop-blur-sm text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] mb-4 transition-all duration-500 ${
+                isLight
+                  ? "bg-violet-500/10 border-violet-500/40 text-violet-700 shadow-xs"
+                  : "bg-gradient-to-r from-violet-500/15 via-indigo-500/10 to-cyan-500/15 border-violet-400/35 text-cyan-200 shadow-[0_0_20px_rgba(139,92,246,0.18)]"
               }`}
             >
-              {greetingInfo.greeting}
-              {userFirstName ? `, ${userFirstName}` : ""}
+              <Sparkles
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isLight ? "text-violet-600" : "text-violet-300"
+                }`}
+              />
+              <span>
+                {greetingInfo.greeting}
+                {userFirstName ? `, ${userFirstName}` : ""}
+              </span>
             </div>
             <h2
               key={greetingInfo.heading}
@@ -4859,57 +4866,10 @@ useEffect(() => {
       <div className={`shrink-0 relative z-10 pt-1.5 px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isFullScreen ? "md:pb-7" : ""}`}>
         <div className={isFullScreen ? "md:max-w-xl mx-auto w-full" : ""}>
 
-        {listening && (
-          <div className={`mb-2 flex items-center justify-between gap-2 border rounded-2xl px-3 py-2 shadow-lg ${
-            isLight ? "bg-emerald-50 border-emerald-300" : "bg-[#0d1426]/95 border-emerald-500/35"
-          }`}>
-            <div className={`flex items-center gap-2 text-xs min-w-0 ${isLight ? "text-emerald-800" : "text-emerald-300"}`}>
-              <div className="flex items-center gap-0.5 h-3.5 shrink-0">
-                <span className="cx-wave-bar" />
-                <span className="cx-wave-bar" style={{ animationDelay: "0.15s" }} />
-                <span className="cx-wave-bar" style={{ animationDelay: "0.3s" }} />
-                <span className="cx-wave-bar" style={{ animationDelay: "0.45s" }} />
-                <span className="cx-wave-bar" style={{ animationDelay: "0.2s" }} />
-              </div>
-              <span className="truncate font-medium">Listening... speak clearly</span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  voiceCancelledRef.current = true;
-                  listeningRef.current = false;
-                  try {
-                    if (livePreviewRecRef.current) {
-                      livePreviewRecRef.current.onresult = null;
-                      livePreviewRecRef.current.stop();
-                    }
-                  } catch {}
-                  try { mediaRecorderRef.current?.stop(); } catch {}
-                }}
-                title="Cancel voice"
-                aria-label="Cancel voice"
-                className="p-1.5 rounded-full bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={startListening}
-                title="Done speaking"
-                aria-label="Done speaking"
-                className="p-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer"
-              >
-                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {transcribing && (
-          <div className="text-violet-300 text-xs mb-2 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-violet-400 animate-pulse" />
-            Understanding your voice...
+          <div className={`text-xs mb-2 pl-1 flex items-center gap-2 ${isLight ? "text-violet-700" : "text-violet-300"}`}>
+            <span className="h-2 w-2 rounded-full bg-violet-400 animate-pulse shrink-0" />
+            <span>Refining &amp; understanding your voice...</span>
           </div>
         )}
 
@@ -5006,7 +4966,7 @@ useEffect(() => {
           className={`border focus-within:border-violet-500/50 transition-colors rounded-3xl px-2 py-1.5 flex items-center gap-1.5 ${
             isLight
               ? "bg-white border-indigo-500/30 shadow-sm focus-within:shadow-[0_0_24px_-6px_rgba(139,92,246,0.25)]"
-              : "bg-[#0d1426]/90 border-white/10 focus-within:shadow-[0_0_28px_-6px_rgba(139,92,246,0.45)]"
+              : "bg-[#0d1426]/90 border-violet-500/35 focus-within:shadow-[0_0_28px_-6px_rgba(139,92,246,0.45)]"
           } ${
             isFullScreen ? "md:px-2.5 md:py-1.5 md:gap-2" : ""
           }`}
@@ -5140,7 +5100,13 @@ useEffect(() => {
                 handleSend();
               }
             }}
-            placeholder={temporaryMode ? "Ask AlbaByte (temporary)..." : "Ask AlbaByte..."}
+            placeholder={
+              listening
+                ? "Listening... speak now"
+                : temporaryMode
+                ? "Ask AlbaByte (temporary)..."
+                : "Ask AlbaByte..."
+            }
             autoComplete="on"
             autoCapitalize="sentences"
             autoCorrect="on"
@@ -5148,22 +5114,41 @@ useEffect(() => {
             enterKeyHint="send"
             inputMode="text"
             className={`flex-1 min-w-0 min-h-[40px] bg-transparent px-1.5 py-2 text-sm outline-none resize-none max-h-36 overflow-y-auto leading-6 ${
-              isLight ? "text-black placeholder:text-slate-700 placeholder:opacity-100" : "text-white placeholder:text-slate-500"
+              isLight
+                ? "text-black placeholder:text-slate-700 placeholder:opacity-100"
+                : "text-white placeholder:text-slate-400"
             }`}
           />
 
           <button
             type="button"
             onClick={startListening}
-            title={listening ? "Stop listening" : "Start voice command"}
-            aria-label={listening ? "Stop listening" : "Start voice command"}
+            disabled={transcribing}
+            title={
+              listening
+                ? "Stop listening"
+                : transcribing
+                ? "Refining & understanding your voice..."
+                : "Start voice typing"
+            }
+            aria-label={
+              listening
+                ? "Stop listening"
+                : transcribing
+                ? "Refining voice"
+                : "Start voice typing"
+            }
             className={`w-10 h-10 shrink-0 rounded-xl transition-all flex items-center justify-center cursor-pointer ${
               listening
-                ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40"
-                : isLight ? "text-black hover:text-violet-700 hover:bg-slate-100" : "text-slate-400 hover:text-violet-300 hover:bg-white/5"
+                ? "bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/40"
+                : transcribing
+                ? "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40"
+                : isLight
+                ? "text-black hover:text-violet-700 hover:bg-slate-100"
+                : "text-slate-400 hover:text-violet-300 hover:bg-white/5"
             }`}
           >
-            <Mic className={`h-[18px] w-[18px] ${listening ? "animate-pulse" : ""}`} />
+            <Mic className={`h-[18px] w-[18px] ${listening || transcribing ? "animate-pulse" : ""}`} />
           </button>
           {loading ? (
             <button

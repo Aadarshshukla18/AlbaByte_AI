@@ -17,6 +17,15 @@ export const metadata: Metadata = {
   title: "AlbaByte — Intelligent AI Assistant",
   description: "Your all-in-one AI assistant for study, coding, business, research, and creation.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico?v=2", type: "image/x-icon" },
+      { url: "/icon-192.png?v=2", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png?v=2", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico?v=2",
+    apple: "/apple-icon.png?v=2",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

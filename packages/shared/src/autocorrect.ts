@@ -189,7 +189,12 @@ export function correctToken(token: string): string {
 
 export function smartAutocorrectText(text: string): string {
   if (!text || typeof text !== "string") return text;
-  return text.replace(/\b([a-zA-Z0-9_'-]+)\b/g, (match) => {
+  let result = text
+    .replace(/\b(alba\s+byte|alba\s+bite|alpha\s+byte|all\s+the\s+byte|alva\s+byte|albabyte)\b/gi, "AlbaByte")
+    .replace(/\b(hi|hello|hey)\s+albert\b/gi, "$1 AlbaByte")
+    .replace(/\b(core\s+base|corbase|core\s+bass)\b/gi, "CoreBase");
+  result = result.replace(/\b([a-zA-Z0-9_'-]+)\b/g, (match) => {
     return correctToken(match);
   });
+  return result;
 }
