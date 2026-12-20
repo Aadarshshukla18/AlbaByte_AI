@@ -19,6 +19,16 @@ const TRANSCRIBE_MODELS = [
   "gemini-3.1-flash-lite",
 ];
 
+const LIVE_TRANSCRIBE_MODELS = [
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+];
+
+function buildLiveAudioPrompt(): string {
+  return `Quickly transcribe this partial live audio clip accurately in English or Romanized Hindi/Hinglish. Fix obvious phonetic mishearings like "AlbaByte" and "CoreBase". Return ONLY the spoken words so far, no quotes or commentary. If silent, return empty string.`;
+}
+
 function buildAudioPrompt(draft: string): string {
   const draftHint = draft
     ? `\n\nA rough live speech-to-text draft captured while speaking was:\n"${draft}"\nUse the audio as the primary source of truth, and use the draft only as a secondary hint if parts of the audio are quiet.`
@@ -61,6 +71,7 @@ export async function POST(req: Request) {
     const formData = await req.formData();
     const audio = formData.get("audio") as File | null;
     const draft = String(formData.get("draft") || "").trim();
+    const isLive = String(formData.get("live") || "") === "1";
 
     if (!audio && !draft) {
       return Response.json(
@@ -82,7 +93,9 @@ export async function POST(req: Request) {
 
     // 1. Primary: Audio + Draft refinement with Gemini
     if (hasUsableAudio && base64Audio) {
-      for (const model of TRANSCRIBE_MODELS) {
+      const modelOrder = isLive ? LIVE_TRANSCRIBE_MODELS : TRANSCRIBE_MODELS;
+      const promptText = isLive ? buildLiveAudioPrompt() : buildAudioPrompt(draft);
+      for (const model of modelOrder) {
         try {
           const response = await getGenAI().models.generateContent({
             model,
@@ -97,7 +110,7 @@ export async function POST(req: Request) {
                     },
                   },
                   {
-                    text: buildAudioPrompt(draft),
+                    text: promptText,
                   },
                 ],
               },
@@ -105,8 +118,8 @@ export async function POST(req: Request) {
           });
 
           const transcript = cleanModelOutput(response.text || "");
-          if (transcript) {
-            return Response.json({ transcript, refined: true, model });
+          if (transcript || isLive) {
+            return Response.json({ transcript, refined: !isLive, model });
           }
         } catch (err: any) {
           lastError = err;

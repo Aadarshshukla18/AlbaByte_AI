@@ -2918,10 +2918,18 @@ setLoading(false);
       audioChunksRef.current = [];
       livePreviewTextRef.current = "";
       const basePrefix = input.trim() ? `${input.trim()} ` : "";
+      let nativeSpeechGotResult = false;
+      let liveChunkInFlight = false;
+      const isMobileUA =
+        typeof navigator !== "undefined" &&
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
 
-      // Live text preview while speaking (best-effort; Gemini refines on stop)
-      const SpeechRec =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      // Desktop: instant browser SpeechRecognition live preview (on Android WebView,
+      // SpeechRecognition is unavailable or conflicts with MediaRecorder, so mobile uses
+      // live chunked streaming transcription below).
+      const SpeechRec = !isMobileUA
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
       if (SpeechRec) {
         try {
           const previewRec = new SpeechRec();
@@ -2937,6 +2945,7 @@ setLoading(false);
             }
             const joined = parts.join(" ");
             if (joined && listeningRef.current && !voiceCancelledRef.current) {
+              nativeSpeechGotResult = true;
               livePreviewTextRef.current = joined;
               setInput(`${basePrefix}${joined}`);
             }
@@ -2950,6 +2959,49 @@ setLoading(false);
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
           audioChunksRef.current.push(e.data);
+          // Live chunked streaming transcription for mobile WebView & browsers without SpeechRecognition
+          if (
+            !nativeSpeechGotResult &&
+            listeningRef.current &&
+            !voiceCancelledRef.current &&
+            !liveChunkInFlight &&
+            voiceSessionRef.current === myVoiceSession
+          ) {
+            const liveBlob = new Blob(audioChunksRef.current, {
+              type: recorder.mimeType || "audio/webm",
+            });
+            if (liveBlob.size >= 1200) {
+              liveChunkInFlight = true;
+              const liveFd = new FormData();
+              liveFd.append("audio", liveBlob, "live.webm");
+              liveFd.append("live", "1");
+              fetch("/api/corex/transcribe", {
+                method: "POST",
+                body: liveFd,
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                  if (
+                    !d?.transcript ||
+                    !listeningRef.current ||
+                    voiceCancelledRef.current ||
+                    voiceSessionRef.current !== myVoiceSession ||
+                    nativeSpeechGotResult
+                  ) {
+                    return;
+                  }
+                  const liveText = String(d.transcript).trim();
+                  if (liveText) {
+                    livePreviewTextRef.current = liveText;
+                    setInput(`${basePrefix}${liveText}`);
+                  }
+                })
+                .catch(() => {})
+                .finally(() => {
+                  liveChunkInFlight = false;
+                });
+            }
+          }
         }
       };
 
@@ -3028,7 +3080,8 @@ setLoading(false);
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      // Emit chunks every 1.8s so mobile WebView gets real-time live typing while speaking
+      recorder.start(1800);
       listeningRef.current = true;
       setListening(true);
       setVoiceMode(true);
