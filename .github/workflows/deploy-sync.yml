@@ -76,7 +76,20 @@ jobs:
         with:
           node-version: 20
 
+      - name: Check EXPO_TOKEN Availability
+        id: token_check
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then
+            echo "has_token=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_token=false" >> $GITHUB_OUTPUT
+            echo "Notice: EXPO_TOKEN secret is not set in GitHub repo settings. Skipping cloud EAS step (add EXPO_TOKEN in GitHub -> Settings -> Secrets -> Actions to enable automated mobile OTA/build on push)."
+          fi
+
       - name: Setup EAS CLI
+        if: steps.token_check.outputs.has_token == 'true'
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
@@ -100,16 +113,16 @@ jobs:
           fi
 
       - name: Publish EAS Update (Over-The-Air)
-        if: steps.change_check.outputs.js_change == 'true' && steps.change_check.outputs.native_change != 'true' && env.EXPO_TOKEN != ''
+        if: steps.token_check.outputs.has_token == 'true' && steps.change_check.outputs.js_change == 'true' && steps.change_check.outputs.native_change != 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           cd mobile
           npm ci --legacy-peer-deps
-          eas update --channel preview --auto --non-interactive
+          eas update --platform android --channel preview --environment preview --auto --non-interactive
 
       - name: Trigger EAS Preview Native Build
-        if: steps.change_check.outputs.native_change == 'true' && env.EXPO_TOKEN != ''
+        if: steps.token_check.outputs.has_token == 'true' && steps.change_check.outputs.native_change == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
