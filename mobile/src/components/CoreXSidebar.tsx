@@ -30,6 +30,8 @@ import {
   Unlock,
   FolderInput,
   MoreHorizontal,
+  ChevronDown,
+  ChevronUp,
   X,
   Check,
 } from "lucide-react-native";
@@ -75,6 +77,8 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [projectPickerVisible, setProjectPickerVisible] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [showAllPinned, setShowAllPinned] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
 
   const needle = search.trim().toLowerCase();
 
@@ -309,69 +313,166 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
               )}
 
               {/* Pinned Chats */}
-              {pinnedChats.length > 0 && (
-                <>
-                  <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-                    <Text style={styles.sectionLabel}>Pinned</Text>
-                    <Text style={styles.countText}>{pinnedChats.length}</Text>
-                  </View>
-                  {pinnedChats.map((chat) => {
-                    const active = chat.id === activeChatId;
-                    return (
+              {pinnedChats.length > 0 && (() => {
+                const isSearching = needle.length > 0;
+                const visiblePinned =
+                  isSearching || showAllPinned ? pinnedChats : pinnedChats.slice(0, 5);
+                const hiddenPinnedCount = Math.max(0, pinnedChats.length - 5);
+                return (
+                  <View style={styles.chatGroupWrap}>
+                    <View style={styles.premiumSectionHeader}>
+                      <View style={styles.sectionTitleRow}>
+                        <Pin size={12} color="#fbbf24" />
+                        <Text style={styles.premiumSectionLabel}>PINNED</Text>
+                      </View>
+                      <View style={styles.pinnedCountPill}>
+                        <Text style={styles.pinnedCountText}>{pinnedChats.length}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.chatCardsList}>
+                      {visiblePinned.map((chat) => {
+                        const active = chat.id === activeChatId;
+                        return (
+                          <TouchableOpacity
+                            key={chat.id}
+                            activeOpacity={0.8}
+                            onPress={() => handleChatPress(chat)}
+                            onLongPress={() => handleChatLongPress(chat)}
+                            delayLongPress={400}
+                            style={[
+                              styles.premiumChatCard,
+                              active && styles.premiumChatCardActive,
+                            ]}
+                          >
+                            {active && <View style={styles.activeAccentBar} />}
+                            <View style={styles.pinnedIconBadge}>
+                              <Pin size={12} color="#fbbf24" />
+                            </View>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.itemText, active && styles.itemTextActive]}
+                            >
+                              {chat.title}
+                            </Text>
+                            {chat.locked && <Lock size={12} color="#fbbf24" />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    {!isSearching && hiddenPinnedCount > 0 && (
                       <TouchableOpacity
-                        key={chat.id}
-                        onPress={() => handleChatPress(chat)}
-                        onLongPress={() => handleChatLongPress(chat)}
-                        delayLongPress={400}
-                        style={[styles.itemRow, active && styles.itemRowActive]}
+                        activeOpacity={0.8}
+                        onPress={() => setShowAllPinned((p) => !p)}
+                        style={styles.moreChatsBtn}
                       >
-                        <Pin size={13} color="#fbbf24" />
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.itemText, active && styles.itemTextActive]}
-                        >
-                          {chat.title}
-                        </Text>
-                        {chat.locked && <Lock size={12} color="#fbbf24" />}
+                        {showAllPinned ? (
+                          <>
+                            <ChevronUp size={14} color="#fcd34d" />
+                            <Text style={[styles.moreChatsText, { color: "#fcd34d" }]}>
+                              Show less
+                            </Text>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown size={14} color="#fcd34d" />
+                            <Text style={[styles.moreChatsText, { color: "#fcd34d" }]}>
+                              More pinned (+{hiddenPinnedCount})
+                            </Text>
+                          </>
+                        )}
                       </TouchableOpacity>
-                    );
-                  })}
-                </>
-              )}
+                    )}
+                  </View>
+                );
+              })()}
 
               {/* Recent Chats */}
-              <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-                <Text style={styles.sectionLabel}>Recent Chats</Text>
-                <Text style={styles.countText}>{recentChats.length}</Text>
-              </View>
-              {recentChats.length === 0 ? (
-                <Text style={styles.emptyHint}>No chats yet</Text>
-              ) : (
-                recentChats.map((chat) => {
-                  const active = chat.id === activeChatId;
-                  return (
-                    <TouchableOpacity
-                      key={chat.id}
-                      onPress={() => handleChatPress(chat)}
-                      onLongPress={() => handleChatLongPress(chat)}
-                      delayLongPress={400}
-                      style={[styles.itemRow, active && styles.itemRowActive]}
-                    >
-                      <MessageSquare
-                        size={14}
-                        color={active ? "#67e8f9" : COREX_DARK.textMuted}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.itemText, active && styles.itemTextActive]}
-                      >
-                        {chat.title}
-                      </Text>
-                      {chat.locked && <Lock size={12} color="#fbbf24" />}
-                    </TouchableOpacity>
-                  );
-                })
-              )}
+              {(() => {
+                const isSearching = needle.length > 0;
+                const visibleRecent =
+                  isSearching || showAllRecent ? recentChats : recentChats.slice(0, 5);
+                const hiddenRecentCount = Math.max(0, recentChats.length - 5);
+                return (
+                  <View style={styles.chatGroupWrap}>
+                    <View style={styles.premiumSectionHeader}>
+                      <View style={styles.sectionTitleRow}>
+                        <MessageSquare size={12} color="#67e8f9" />
+                        <Text style={styles.premiumSectionLabel}>RECENT CHATS</Text>
+                      </View>
+                      <View style={styles.countPill}>
+                        <Text style={styles.countPillText}>{recentChats.length}</Text>
+                      </View>
+                    </View>
+                    {recentChats.length === 0 ? (
+                      <View style={styles.emptyCard}>
+                        <Text style={styles.emptyHint}>No saved chats yet</Text>
+                      </View>
+                    ) : (
+                      <>
+                        <View style={styles.chatCardsList}>
+                          {visibleRecent.map((chat) => {
+                            const active = chat.id === activeChatId;
+                            return (
+                              <TouchableOpacity
+                                key={chat.id}
+                                activeOpacity={0.8}
+                                onPress={() => handleChatPress(chat)}
+                                onLongPress={() => handleChatLongPress(chat)}
+                                delayLongPress={400}
+                                style={[
+                                  styles.premiumChatCard,
+                                  active && styles.premiumChatCardActive,
+                                ]}
+                              >
+                                {active && <View style={styles.activeAccentBar} />}
+                                <View
+                                  style={[
+                                    styles.recentIconBadge,
+                                    active && styles.recentIconBadgeActive,
+                                  ]}
+                                >
+                                  <MessageSquare
+                                    size={12}
+                                    color={active ? "#67e8f9" : COREX_DARK.textMuted}
+                                  />
+                                </View>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.itemText, active && styles.itemTextActive]}
+                                >
+                                  {chat.title}
+                                </Text>
+                                {chat.locked && <Lock size={12} color="#fbbf24" />}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                        {!isSearching && hiddenRecentCount > 0 && (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => setShowAllRecent((p) => !p)}
+                            style={styles.moreChatsBtn}
+                          >
+                            {showAllRecent ? (
+                              <>
+                                <ChevronUp size={14} color="#67e8f9" />
+                                <Text style={styles.moreChatsText}>Show less</Text>
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown size={14} color="#67e8f9" />
+                                <Text style={styles.moreChatsText}>
+                                  More chats (+{hiddenRecentCount})
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </>
+                    )}
+                  </View>
+                );
+              })()}
 
               {/* Archived Chats (Collapsible, matching Web) */}
               {archivedChats.length > 0 && (
@@ -1039,5 +1140,131 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#f59e0b",
     fontWeight: "500",
+  },
+  chatGroupWrap: {
+    marginTop: 14,
+  },
+  premiumSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 6,
+    marginBottom: 8,
+  },
+  sectionTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  premiumSectionLabel: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: COREX_DARK.textMuted,
+    letterSpacing: 1.2,
+  },
+  pinnedCountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: "rgba(251, 191, 36, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(251, 191, 36, 0.28)",
+  },
+  pinnedCountText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#fcd34d",
+  },
+  countPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.1)",
+  },
+  countPillText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: COREX_DARK.textSecondary,
+  },
+  chatCardsList: {
+    gap: 5,
+  },
+  premiumChatCard: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9.5,
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.02)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.05)",
+    overflow: "hidden",
+  },
+  premiumChatCardActive: {
+    backgroundColor: "rgba(139, 92, 246, 0.16)",
+    borderColor: "rgba(139, 92, 246, 0.4)",
+  },
+  activeAccentBar: {
+    position: "absolute",
+    left: 0,
+    top: 8,
+    bottom: 8,
+    width: 3,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+    backgroundColor: "#22d3ee",
+  },
+  pinnedIconBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    backgroundColor: "rgba(251, 191, 36, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(251, 191, 36, 0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recentIconBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recentIconBadgeActive: {
+    backgroundColor: "rgba(6, 182, 212, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(6, 182, 212, 0.3)",
+  },
+  moreChatsBtn: {
+    marginTop: 7,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    backgroundColor: "rgba(255, 255, 255, 0.035)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.09)",
+  },
+  moreChatsText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#67e8f9",
+  },
+  emptyCard: {
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "rgba(255, 255, 255, 0.1)",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
   },
 });
