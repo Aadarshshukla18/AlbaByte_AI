@@ -1,0 +1,118 @@
+name: AlbaByte Multi-Platform CI/CD & Sync
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 1. Type check and verify shared core, web app, and mobile app
+  verify-and-test:
+    name: Typecheck & Build Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+
+      - name: Install Web & Shared Dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build Shared Core Package
+        run: |
+          cd packages/shared
+          npm ci || npm install
+          npm run build
+
+      - name: Verify Web TypeScript
+        run: npx tsc --noEmit
+
+      - name: Verify Mobile TypeScript
+        run: |
+          cd mobile
+          npm ci --legacy-peer-deps
+          npx tsc --noEmit
+
+  # 2. Deploy Web App (Triggered on push to main)
+  deploy-web:
+    name: Deploy AlbaByte Web App
+    needs: verify-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Notification
+        run: echo "Web changes merged to main. Automatic Vercel deployment triggered via GitHub Integration."
+
+  # 3. Detect changes and deploy Mobile Updates or trigger Native Build
+  deploy-mobile:
+    name: Synchronize Mobile (EAS Update & Build)
+    needs: verify-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Check for Native vs JS/Shared Changes
+        id: change_check
+        run: |
+          # Check if native files (app.json, package.json in mobile, android/, ios/) changed
+          CHANGED_NATIVE=$(git diff --name-only HEAD~1 HEAD | grep -E '^(mobile/app\.json|mobile/package\.json|android/|ios/)' || true)
+          CHANGED_JS=$(git diff --name-only HEAD~1 HEAD | grep -E '^(packages/shared/|mobile/src/|mobile/app/)' || true)
+          
+          if [ -n "$CHANGED_NATIVE" ]; then
+            echo "native_change=true" >> $GITHUB_OUTPUT
+            echo "Detected native changes. Full EAS Android build required."
+          elif [ -n "$CHANGED_JS" ]; then
+            echo "js_change=true" >> $GITHUB_OUTPUT
+            echo "Detected shared JS/TS changes. EAS Update OTA deployment suitable."
+          else
+            echo "No mobile changes detected."
+          fi
+
+      - name: Publish EAS Update (Over-The-Air)
+        if: steps.change_check.outputs.js_change == 'true' && steps.change_check.outputs.native_change != 'true' && env.EXPO_TOKEN != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          cd mobile
+          npm ci --legacy-peer-deps
+          eas update --channel preview --auto --non-interactive
+
+      - name: Trigger EAS Preview Native Build
+        if: steps.change_check.outputs.native_change == 'true' && env.EXPO_TOKEN != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          cd mobile
+          npm ci --legacy-peer-deps
+          eas build --platform android --profile preview --non-interactive --no-wait

@@ -1,32 +1,12 @@
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { getTimeBasedGreeting } from "@albabyte/shared";
 import { COREX_DARK } from "../theme/colors";
 
 export default function HomeGreeting() {
   const { greeting, heading } = useMemo(() => {
-    const hours = new Date().getHours();
-    if (hours >= 5 && hours < 12) {
-      return {
-        greeting: "GOOD MORNING",
-        heading: "A fresh start, endless possibilities.",
-      };
-    } else if (hours >= 12 && hours < 17) {
-      return {
-        greeting: "GOOD AFTERNOON",
-        heading: "Let's make things happen.",
-      };
-    } else if (hours >= 17 && hours < 21) {
-      return {
-        greeting: "GOOD EVENING",
-        heading: "What's on your mind?",
-      };
-    } else {
-      return {
-        greeting: "GOOD NIGHT",
-        heading: "Big ideas never sleep.",
-      };
-    }
+    return getTimeBasedGreeting();
   }, []);
 
   return (

@@ -1,55 +1,13 @@
-export type CoreXThemeMode = "dark" | "light";
+import {
+  ALBABYTE_DARK,
+  ALBABYTE_LIGHT,
+  AlbaBytePalette,
+  AlbaByteThemeMode,
+} from "@albabyte/shared";
 
-export type CoreXPalette = {
-  mode: CoreXThemeMode;
-  bg: string;
-  surface: string;
-  surfaceElevated: string;
-  border: string;
-  text: string;
-  textSecondary: string;
-  textMuted: string;
-  accentPrimary: string;
-  accentSecondary: string;
-  gradient: readonly [string, string];
-  userBubbleGradient: readonly [string, string, string];
-  danger: string;
-  success: string;
-  warning: string;
-};
+export type CoreXThemeMode = AlbaByteThemeMode;
+export type CoreXPalette = AlbaBytePalette;
 
-export const COREX_DARK: CoreXPalette = {
-  mode: "dark",
-  bg: "#060a14",
-  surface: "#0c1324",
-  surfaceElevated: "#141926",
-  border: "rgba(255, 255, 255, 0.10)",
-  text: "#f8fafc",
-  textSecondary: "#cbd5e1",
-  textMuted: "#64748b",
-  accentPrimary: "#8b5cf6",
-  accentSecondary: "#06b6d4",
-  gradient: ["#7c3aed", "#06b6d4"],
-  userBubbleGradient: ["#7c3aed", "#4f46e5", "#0891b2"],
-  danger: "#f87171",
-  success: "#34d399",
-  warning: "#fbbf24",
-};
+export const COREX_DARK: CoreXPalette = ALBABYTE_DARK;
+export const COREX_LIGHT: CoreXPalette = ALBABYTE_LIGHT;
 
-export const COREX_LIGHT: CoreXPalette = {
-  mode: "light",
-  bg: "#f8fafc",
-  surface: "#ffffff",
-  surfaceElevated: "#f1f5f9",
-  border: "rgba(99, 102, 241, 0.22)",
-  text: "#0f172a",
-  textSecondary: "#334155",
-  textMuted: "#64748b",
-  accentPrimary: "#7c3aed",
-  accentSecondary: "#0891b2",
-  gradient: ["#7c3aed", "#0891b2"],
-  userBubbleGradient: ["#7c3aed", "#4f46e5", "#0891b2"],
-  danger: "#dc2626",
-  success: "#059669",
-  warning: "#d97706",
-};

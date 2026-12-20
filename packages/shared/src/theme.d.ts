@@ -1,0 +1,20 @@
+export type AlbaByteThemeMode = "dark" | "light";
+export type AlbaBytePalette = {
+    mode: AlbaByteThemeMode;
+    bg: string;
+    surface: string;
+    surfaceElevated: string;
+    border: string;
+    text: string;
+    textSecondary: string;
+    textMuted: string;
+    accentPrimary: string;
+    accentSecondary: string;
+    gradient: readonly [string, string];
+    userBubbleGradient: readonly [string, string, string];
+    danger: string;
+    success: string;
+    warning: string;
+};
+export declare const ALBABYTE_DARK: AlbaBytePalette;
+export declare const ALBABYTE_LIGHT: AlbaBytePalette;
