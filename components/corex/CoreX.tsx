@@ -3740,18 +3740,15 @@ useEffect(() => {
                 </button>
               );
             }
-            return (
-              <div className="flex items-center gap-2 select-none">
-                <img
-                  src="/albabyte-logo.jpg"
-                  alt="AlbaByte"
-                  className="w-6 h-6 rounded-lg object-cover ring-1 ring-violet-500/40"
-                />
-                <span className={`font-bold text-sm sm:text-base tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-                  {temporaryMode ? "Temporary Chat" : "AlbaByte"}
-                </span>
-              </div>
-            );
+            if (temporaryMode) {
+              return (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-500/35 text-amber-300 select-none">
+                  <EyeOff className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                  <span>Temporary Chat</span>
+                </div>
+              );
+            }
+            return null;
           })()}
         </div>
 

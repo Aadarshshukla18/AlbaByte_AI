@@ -485,17 +485,7 @@ export default function WorkspaceScreen() {
                 {activeProject.name}
               </Text>
             </TouchableOpacity>
-          ) : (
-            <View style={styles.brandBadgeRow}>
-              <Image
-                source={require("../../assets/albabyte-logo.jpg")}
-                style={styles.headerLogo}
-              />
-              <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.text }]}>
-                AlbaByte
-              </Text>
-            </View>
-          )}
+          ) : null}
         </View>
 
         <View style={styles.rightBtns}>
