@@ -159,7 +159,7 @@ export async function POST(req: Request) {
             const fastModel = getOrderedModelCandidates()[0] || MODEL_CANDIDATES[0];
             const fastRes = await getGenAIClient().models.generateContent({
               model: fastModel,
-              contents: `${recentSnippet ? `Recent context:\n${recentSnippet}\n\n` : ""}User said: "${String(message).trim()}"\nReply warmly, naturally, and concisely in 1-2 short sentences as AlbaByte (created by CoreBase), adding 1-2 natural emojis (like 😊, 🙌, or 🚀) where appropriate. Match the user's language (English, Hindi, or Hinglish). Do not mention tools.`,
+              contents: `${recentSnippet ? `Recent context:\n${recentSnippet}\n\n` : ""}User said: "${String(message).trim()}"\nReply warmly, naturally, and concisely in 1-2 short sentences as AlbaByte, adding 1-2 natural emojis (like 😊, 🙌, or 🚀) where appropriate. Match the user's language (English, Hindi, or Hinglish). Do NOT mention CoreBase, your creator, or tools unless the user explicitly asked about them.`,
             });
             recordModelSuccess(fastModel, Date.now() - fastStart);
             const fastText = String(fastRes?.text || "").trim();
