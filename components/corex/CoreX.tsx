@@ -892,16 +892,40 @@ const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 };
 
 const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+const [ttsLoadingIndex, setTtsLoadingIndex] = useState<number | null>(null);
 const [sharedIndex, setSharedIndex] = useState<number | null>(null);
+const [shareSheetData, setShareSheetData] = useState<{ text: string; idx: number } | null>(null);
+const [shareSheetCopied, setShareSheetCopied] = useState(false);
 const [deleteMessageTargetIdx, setDeleteMessageTargetIdx] = useState<number | null>(null);
+const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+const ttsQueueRef = useRef<string[]>([]);
+const ttsSessionRef = useRef<number>(0);
+
+const stopTtsPlayback = () => {
+  ttsSessionRef.current += 1;
+  ttsQueueRef.current = [];
+  if (ttsAudioRef.current) {
+    try {
+      ttsAudioRef.current.onended = null;
+      ttsAudioRef.current.onerror = null;
+      ttsAudioRef.current.onplaying = null;
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current.removeAttribute("src");
+      ttsAudioRef.current.load();
+    } catch {}
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+  setSpeakingIndex(null);
+  setTtsLoadingIndex(null);
+};
 
 useEffect(() => {
   return () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {}
-    }
+    stopTtsPlayback();
     if (msgLongPressTimerRef.current) {
       clearTimeout(msgLongPressTimerRef.current);
       msgLongPressTimerRef.current = null;
@@ -909,42 +933,169 @@ useEffect(() => {
   };
 }, []);
 
+const copyTextReliable = async (text: string): Promise<boolean> => {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+const splitSpeechChunks = (raw: string): string[] => {
+  const cleaned = raw
+    .replace(/```[\s\S]*?```/g, " code block ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[#*_~>|]/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1800);
+  if (!cleaned) return [];
+  const maxLen = 180;
+  if (cleaned.length <= maxLen) return [cleaned];
+  const chunks: string[] = [];
+  let remaining = cleaned;
+  while (remaining.length > maxLen) {
+    let cut = -1;
+    for (const sep of [". ", "! ", "? ", "। ", ", ", " "]) {
+      const idx = remaining.lastIndexOf(sep, maxLen);
+      if (idx > maxLen * 0.4) {
+        cut = idx + sep.length;
+        break;
+      }
+    }
+    if (cut === -1) cut = maxLen;
+    const part = remaining.slice(0, cut).trim();
+    if (part) chunks.push(part);
+    remaining = remaining.slice(cut).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+};
+
 const toggleSpeakMessage = (rawText: string, idx: number) => {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  const synth = window.speechSynthesis;
-  if (speakingIndex === idx) {
-    try {
-      synth.cancel();
-    } catch {}
-    setSpeakingIndex(null);
+  if (typeof window === "undefined") return;
+  if (speakingIndex === idx || ttsLoadingIndex === idx) {
+    stopTtsPlayback();
     return;
   }
-  try {
-    synth.cancel();
-    const cleaned = rawText
-      .replace(/```[\s\S]*?```/g, " code block ")
-      .replace(/`([^`]+)`/g, "$1")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/[#*_~>|]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!cleaned) return;
-    const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.lang = /[\u0900-\u097F]/.test(cleaned) ? "hi-IN" : "en-IN";
-    utterance.rate = 1.0;
-    utterance.onend = () => setSpeakingIndex((prev) => (prev === idx ? null : prev));
-    utterance.onerror = () => setSpeakingIndex((prev) => (prev === idx ? null : prev));
-    setSpeakingIndex(idx);
-    synth.speak(utterance);
-  } catch {
-    setSpeakingIndex(null);
+  stopTtsPlayback();
+  const chunks = splitSpeechChunks(rawText);
+  if (chunks.length === 0) return;
+
+  const sessionId = ++ttsSessionRef.current;
+  ttsQueueRef.current = chunks;
+  setTtsLoadingIndex(idx);
+  setSpeakingIndex(idx);
+
+  if (!ttsAudioRef.current) {
+    ttsAudioRef.current = new Audio();
   }
+  const audio = ttsAudioRef.current;
+  audio.preload = "auto";
+
+  const playNextChunk = (chunkIdx: number) => {
+    if (ttsSessionRef.current !== sessionId) return;
+    const chunk = ttsQueueRef.current[chunkIdx];
+    if (!chunk) {
+      setSpeakingIndex(null);
+      setTtsLoadingIndex(null);
+      return;
+    }
+    const url = `/api/corex/tts?text=${encodeURIComponent(chunk)}`;
+    audio.onplaying = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      setTtsLoadingIndex(null);
+    };
+    audio.onended = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      playNextChunk(chunkIdx + 1);
+    };
+    audio.onerror = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      // Fallback to browser speechSynthesis if server audio fails
+      try {
+        if ("speechSynthesis" in window) {
+          const u = new SpeechSynthesisUtterance(chunks.slice(chunkIdx).join(" "));
+          u.lang = /[\u0900-\u097F]/.test(chunk) ? "hi-IN" : "en-IN";
+          u.onend = () => {
+            if (ttsSessionRef.current === sessionId) {
+              setSpeakingIndex(null);
+              setTtsLoadingIndex(null);
+            }
+          };
+          u.onerror = () => {
+            if (ttsSessionRef.current === sessionId) {
+              setSpeakingIndex(null);
+              setTtsLoadingIndex(null);
+            }
+          };
+          setTtsLoadingIndex(null);
+          window.speechSynthesis.speak(u);
+          return;
+        }
+      } catch {}
+      setSpeakingIndex(null);
+      setTtsLoadingIndex(null);
+    };
+    audio.src = url;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        if (ttsSessionRef.current === sessionId) {
+          setSpeakingIndex(null);
+          setTtsLoadingIndex(null);
+        }
+      });
+    }
+  };
+
+  // Start synchronously inside user click handler so Android WebView / iOS allows audio
+  playNextChunk(0);
 };
 
 const shareSingleMessage = async (text: string, idx: number) => {
   if (!text) return;
   const shareText = `${text}\n\n— Shared from AlbaByte`;
+
+  // 1. Try native Capacitor Share plugin if present
+  try {
+    const capShare = (window as any)?.Capacitor?.Plugins?.Share;
+    if (capShare && typeof capShare.share === "function") {
+      await capShare.share({
+        title: "AlbaByte Response",
+        text: shareText,
+        dialogTitle: "Share AlbaByte Response",
+      });
+      setSharedIndex(idx);
+      setTimeout(() => setSharedIndex((prev) => (prev === idx ? null : prev)), 1600);
+      return;
+    }
+  } catch (err: any) {
+    if (String(err?.message || "").toLowerCase().includes("cancel")) return;
+  }
+
+  // 2. Try standard Web Share API (Chrome / Safari mobile)
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
       await navigator.share({
@@ -958,11 +1109,10 @@ const shareSingleMessage = async (text: string, idx: number) => {
       if (err?.name === "AbortError") return;
     }
   }
-  try {
-    await navigator.clipboard.writeText(shareText);
-    setSharedIndex(idx);
-    setTimeout(() => setSharedIndex((prev) => (prev === idx ? null : prev)), 1600);
-  } catch {}
+
+  // 3. Always-working AlbaByte Share Sheet (for Android WebView APK & Desktop)
+  setShareSheetCopied(false);
+  setShareSheetData({ text: shareText, idx });
 };
 
 const startUserMsgLongPress = (idx: number) => {
@@ -995,11 +1145,11 @@ const confirmDeleteUserMessage = () => {
 };
 
 const copyMessage = async (text: string, idx: number) => {
-  try {
-    await navigator.clipboard.writeText(text);
+  const ok = await copyTextReliable(text);
+  if (ok) {
     setCopiedIndex(idx);
     setTimeout(() => setCopiedIndex(null), 1600);
-  } catch {}
+  }
 };
 
 const handleMessageFeedback = (idx: number, rating: "up" | "down") => {
@@ -4478,7 +4628,9 @@ useEffect(() => {
                 : "hover:bg-white/10 text-slate-400 hover:text-cyan-300"
             }`}
           >
-            {speakingIndex === index ? (
+            {ttsLoadingIndex === index ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : speakingIndex === index ? (
               <VolumeX className="h-3.5 w-3.5 animate-pulse" />
             ) : (
               <Volume2 className="h-3.5 w-3.5" />
@@ -4963,6 +5115,124 @@ useEffect(() => {
 
       {activePreviewItem && (
         <FilePreviewModal item={activePreviewItem} onClose={closeFilePreview} />
+      )}
+
+      {shareSheetData && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
+          onClick={() => setShareSheetData(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0c1324] border border-white/10 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-cyan-300">
+                  <Share2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-white">Share Response</h3>
+                  <p className="text-[11px] text-slate-400">Choose how you want to share</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareSheetData(null)}
+                aria-label="Close share sheet"
+                className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] px-3 py-2 text-xs text-slate-300 line-clamp-3 break-words">
+              {shareSheetData.text}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <a
+                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareSheetData.text)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setSharedIndex(shareSheetData.idx);
+                  setTimeout(() => setSharedIndex(null), 1600);
+                  setShareSheetData(null);
+                }}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition-colors"
+              >
+                <span>WhatsApp</span>
+              </a>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent("https://corex-ai-kappa.vercel.app")}&text=${encodeURIComponent(shareSheetData.text)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setSharedIndex(shareSheetData.idx);
+                  setTimeout(() => setSharedIndex(null), 1600);
+                  setShareSheetData(null);
+                }}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold transition-colors"
+              >
+                <span>Telegram</span>
+              </a>
+              <a
+                href={`mailto:?subject=${encodeURIComponent("AlbaByte Response")}&body=${encodeURIComponent(shareSheetData.text)}`}
+                onClick={() => {
+                  setSharedIndex(shareSheetData.idx);
+                  setTimeout(() => setSharedIndex(null), 1600);
+                  setShareSheetData(null);
+                }}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 text-xs font-semibold transition-colors"
+              >
+                <span>Email</span>
+              </a>
+              <a
+                href={`sms:?body=${encodeURIComponent(shareSheetData.text)}`}
+                onClick={() => {
+                  setSharedIndex(shareSheetData.idx);
+                  setTimeout(() => setSharedIndex(null), 1600);
+                  setShareSheetData(null);
+                }}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-semibold transition-colors"
+              >
+                <span>SMS / Message</span>
+              </a>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextReliable(shareSheetData.text);
+                  if (ok) {
+                    setShareSheetCopied(true);
+                    setSharedIndex(shareSheetData.idx);
+                    setTimeout(() => {
+                      setSharedIndex(null);
+                      setShareSheetData(null);
+                    }, 900);
+                  }
+                }}
+                className="flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-xs font-semibold cursor-pointer hover:opacity-95 transition-opacity"
+              >
+                {shareSheetCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <span>{shareSheetCopied ? "Copied!" : "Copy Text"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShareSheetData(null);
+                  setShowShareExport(true);
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-medium cursor-pointer transition-colors"
+              >
+                Full Chat
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {deleteMessageTargetIdx !== null && (
