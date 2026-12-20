@@ -113,7 +113,7 @@ export async function POST(req: Request) {
               ? c.turns
                   .map(
                     (t: any) =>
-                      `  - ${t.role === "user" ? "User" : "CoreX"}: ${String(t.text || "").slice(0, 260)}`
+                      `  - ${t.role === "user" ? "User" : "AlbaByte"}: ${String(t.text || "").slice(0, 260)}`
                   )
                   .join("\n")
               : "";
@@ -153,13 +153,13 @@ export async function POST(req: Request) {
             const recentSnippet = Array.isArray(history) && history.length > 0
               ? history
                   .slice(-2)
-                  .map((h: any) => `${h.role === "user" ? "User" : "CoreX"}: ${String(h.text || "").slice(0, 140)}`)
+                  .map((h: any) => `${h.role === "user" ? "User" : "AlbaByte"}: ${String(h.text || "").slice(0, 140)}`)
                   .join("\n")
               : "";
             const fastModel = getOrderedModelCandidates()[0] || MODEL_CANDIDATES[0];
             const fastRes = await getGenAIClient().models.generateContent({
               model: fastModel,
-              contents: `${recentSnippet ? `Recent context:\n${recentSnippet}\n\n` : ""}User said: "${String(message).trim()}"\nReply warmly, naturally, and concisely in 1-2 short sentences as CoreX AI, adding 1-2 natural emojis (like 😊, 🙌, or 🚀) where appropriate. Match the user's language (English, Hindi, or Hinglish). Do not mention tools.`,
+              contents: `${recentSnippet ? `Recent context:\n${recentSnippet}\n\n` : ""}User said: "${String(message).trim()}"\nReply warmly, naturally, and concisely in 1-2 short sentences as AlbaByte (created by CoreBase), adding 1-2 natural emojis (like 😊, 🙌, or 🚀) where appropriate. Match the user's language (English, Hindi, or Hinglish). Do not mention tools.`,
             });
             recordModelSuccess(fastModel, Date.now() - fastStart);
             const fastText = String(fastRes?.text || "").trim();
@@ -551,7 +551,7 @@ export async function POST(req: Request) {
         }
 
         if (!succeeded) {
-          const rawErr = String(lastError?.message || "CoreX Failed");
+          const rawErr = String(lastError?.message || "AlbaByte Failed");
           const friendlyErr =
             rawErr.includes("503") || rawErr.includes("high demand") || rawErr.includes("UNAVAILABLE")
               ? "AI servers are temporarily busy right now (high demand). Please click Regenerate or try again in a few seconds! ⏳"
@@ -576,7 +576,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("FULL ERROR:", error);
     return Response.json(
-      { error: error?.message || "CoreX Failed" },
+      { error: error?.message || "AlbaByte Failed" },
       { status: 500 }
     );
   }
