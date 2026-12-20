@@ -1763,8 +1763,85 @@ const [corebaseUser, setCorebaseUser] = useState<{
   id?: string;
   email?: string;
   full_name?: string;
+  avatar_url?: string;
 } | null>(null);
 const [corebaseToken, setCorebaseToken] = useState<string>("");
+const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
+const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+const userDisplayName = (
+  corebaseUser?.full_name?.trim() ||
+  corebaseUser?.email?.split("@")[0]?.trim() ||
+  ""
+);
+const userFirstName = userDisplayName ? userDisplayName.split(/\s+/)[0] : "";
+const userAvatarInitial = (
+  corebaseUser?.full_name?.trim()?.[0] ||
+  corebaseUser?.email?.trim()?.[0] ||
+  "G"
+).toUpperCase();
+
+const getAvatarStorageKey = (u: { id?: string; email?: string } | null) =>
+  `albabyte_avatar_${(u?.email || u?.id || "guest").toLowerCase()}`;
+
+useEffect(() => {
+  if (typeof window === "undefined") return;
+  try {
+    const saved = localStorage.getItem(getAvatarStorageKey(corebaseUser));
+    if (saved) {
+      setUserAvatarUrl(saved);
+      return;
+    }
+  } catch {}
+  setUserAvatarUrl(corebaseUser?.avatar_url || null);
+}, [corebaseUser?.email, corebaseUser?.id, corebaseUser?.avatar_url]);
+
+const handleProfilePhotoSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !file.type.startsWith("image/")) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const src = typeof reader.result === "string" ? reader.result : "";
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        const compressed = canvas.toDataURL("image/jpeg", 0.85);
+        setUserAvatarUrl(compressed);
+        try {
+          localStorage.setItem(getAvatarStorageKey(corebaseUser), compressed);
+        } catch {}
+        supabaseClient?.auth
+          ?.updateUser?.({ data: { avatar_url: compressed } })
+          .catch(() => {});
+      } catch {}
+    };
+    img.src = src;
+  };
+  reader.readAsDataURL(file);
+};
+
+const handleRemoveProfilePhoto = () => {
+  setUserAvatarUrl(null);
+  try {
+    localStorage.removeItem(getAvatarStorageKey(corebaseUser));
+  } catch {}
+  supabaseClient?.auth
+    ?.updateUser?.({ data: { avatar_url: "" } })
+    .catch(() => {});
+};
 
 const [editingEmail, setEditingEmail] =
   useState({
@@ -3145,16 +3222,15 @@ useEffect(() => {
           <button
             type="button"
             onClick={() => setActiveAdminModal("profile")}
-            title={corebaseUser?.email || "Profile"}
+            title={corebaseUser?.full_name || corebaseUser?.email || "Profile"}
             aria-label="Profile"
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shadow-md hover:scale-105 transition-transform cursor-pointer"
+            className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-xs font-bold text-white shadow-md hover:scale-105 transition-transform cursor-pointer ring-1 ring-white/15"
           >
-            {(corebaseUser?.full_name || corebaseUser?.email || "G")
-              .split(/[\s@.]+/)
-              .filter(Boolean)
-              .slice(0, 2)
-              .map((s) => s[0].toUpperCase())
-              .join("")}
+            {userAvatarUrl ? (
+              <img src={userAvatarUrl} alt="Profile" className="w-full h-full object-cover" />
+            ) : (
+              userAvatarInitial
+            )}
           </button>
         </aside>
       )}
@@ -3944,8 +4020,12 @@ useEffect(() => {
               className="w-full flex items-center justify-between gap-2 rounded-xl p-1.5 hover:bg-white/[0.05] transition-colors text-left cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shrink-0">
-                  {(corebaseUser?.email?.[0] || "G").toUpperCase()}
+                <div className="w-7 h-7 rounded-full overflow-hidden bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-[11px] font-bold text-white shrink-0 ring-1 ring-white/15">
+                  {userAvatarUrl ? (
+                    <img src={userAvatarUrl} alt="Profile" className="w-full h-full object-cover" />
+                  ) : (
+                    userAvatarInitial
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-white truncate">
@@ -4290,22 +4370,23 @@ useEffect(() => {
         {messages.length === 0 && !projectWorkspaceOpen && (
           <div className="cx-fade-up py-12 px-4 text-center flex flex-col items-center justify-center select-none">
             <div
-              key={greetingInfo.greeting}
-              className={`text-xs sm:text-[13px] font-bold uppercase tracking-[0.25em] mb-3 transition-opacity duration-500 ${
+              key={`${greetingInfo.greeting}-${userFirstName}`}
+              className={`text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] mb-2.5 transition-opacity duration-500 ${
                 isLight ? "text-violet-700" : "text-cyan-300"
               }`}
             >
               {greetingInfo.greeting}
+              {userFirstName ? `, ${userFirstName}` : ""}
             </div>
             <h2
               key={greetingInfo.heading}
-              className={`${isFullScreen ? "text-2xl sm:text-4xl md:text-5xl" : "text-2xl sm:text-3xl"} font-bold tracking-tight bg-gradient-to-r ${
+              className={`${isFullScreen ? "text-xl sm:text-2xl md:text-3xl" : "text-lg sm:text-2xl"} font-bold tracking-tight bg-gradient-to-r ${
                 isLight ? "from-slate-900 via-violet-700 to-cyan-700" : "from-white via-violet-100 to-cyan-200"
-              } bg-clip-text text-transparent px-2 leading-tight transition-opacity duration-500`}
+              } bg-clip-text text-transparent px-2 leading-snug transition-opacity duration-500`}
             >
               {greetingInfo.heading}
             </h2>
-            <div className="w-12 h-[3px] rounded-full mt-5 bg-gradient-to-r from-violet-500/60 to-cyan-400/60" />
+            <div className="w-10 h-[2.5px] rounded-full mt-4 bg-gradient-to-r from-violet-500/60 to-cyan-400/60" />
           </div>
         )}
         {messages.map((msg, index) => (
@@ -5449,13 +5530,52 @@ useEffect(() => {
 
             {activeAdminModal === "profile" && (
               <div className="space-y-3 text-xs">
+                <input
+                  ref={profilePhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleProfilePhotoSelected}
+                  className="hidden"
+                />
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/10">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-sm font-bold">
-                    {(corebaseUser?.email?.[0] || "G").toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => profilePhotoInputRef.current?.click()}
+                    title="Change profile photo"
+                    aria-label="Change profile photo"
+                    className="relative w-12 h-12 rounded-full overflow-hidden bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center text-base font-bold text-white shrink-0 ring-2 ring-violet-500/40 cursor-pointer group"
+                  >
+                    {userAvatarUrl ? (
+                      <img src={userAvatarUrl} alt="Profile" className="w-full h-full object-cover" />
+                    ) : (
+                      userAvatarInitial
+                    )}
+                    <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <Camera className="h-4 w-4 text-white" />
+                    </span>
+                  </button>
+                  <div className="min-w-0 flex-1">
                     <div className="font-semibold text-sm truncate">{corebaseUser?.full_name || "Guest"}</div>
                     <div className="text-slate-400 truncate">{corebaseUser?.email || "Not signed in"}</div>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => profilePhotoInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/35 text-violet-200 text-[11px] font-medium cursor-pointer transition-colors"
+                      >
+                        <Camera className="h-3 w-3" />
+                        {userAvatarUrl ? "Change Photo" : "Upload Photo"}
+                      </button>
+                      {userAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveProfilePhoto}
+                          className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-300 text-[11px] cursor-pointer transition-colors"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between px-1">
