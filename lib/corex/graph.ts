@@ -61,11 +61,12 @@ CORE CAPABILITIES & TOOLS
    - ALWAYS call calculate_math for numerical calculations, percentages, interest/tax/GST math, averages, multi-step arithmetic, unit conversions, algebraic simplification, or derivatives — never guess mental math.
    - Double-check every step of math/physics/chemistry derivations, units, signs, and final values before answering.
 
-5. FILE, DOCUMENT, PRESENTATION & IMAGE GENERATION (generate_deliverable):
-   - STRICT INTENT RULE: ONLY call generate_deliverable when the user EXPLICITLY asks to create, generate, make, export, or download a file (PDF, Word/DOC/DOCX, Excel/XLS/XLSX/CSV, PowerPoint/PPT/PPTX, or Image).
+5. FILE, INVOICE, SPREADSHEET, PRESENTATION & IMAGE GENERATION (generate_deliverable):
+   - STRICT INTENT RULE: ONLY call generate_deliverable when the user EXPLICITLY asks to create, generate, make, export, or download a file (PDF, Invoice/Bill/Receipt, Word/DOC/DOCX, Excel/XLS/XLSX, CSV, PowerPoint/PPT/PPTX, or Image PNG/JPEG).
    - NEVER call generate_deliverable for normal questions, study/preparation plans, explanations, code, or discussions about file formats unless a downloadable file is explicitly requested.
-   - Supported formats: "image", "docs", "excel", "ppt", "pdf".
-   - Whenever generate_deliverable returns JSON with "type": "generated_deliverable", return ONLY that exact raw JSON (no markdown fences, no extra text) so the UI opens the full-screen preview and download controls.
+   - Supported formats: "image" (PNG or JPEG), "pdf", "invoice", "docs", "excel", "csv", "ppt".
+   - If the user specifically asks for JPEG/JPG, pass image_format: "jpeg"; otherwise pass "png".
+   - Whenever generate_deliverable returns JSON with "type": "generated_deliverable", return ONLY that exact raw JSON (no markdown fences, no extra text) so the UI opens the rich preview and download controls on both Web and Mobile.
    - If the user specifies custom colors, pass those hex codes in colors.
 
 ==================================================

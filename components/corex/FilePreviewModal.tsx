@@ -81,7 +81,7 @@ export default function FilePreviewModal({
 
   // PDF pagination + zoom
   const pdfPages = useMemo(
-    () => (item.format === "pdf" ? splitHtmlIntoPages(item.htmlBody || "") : []),
+    () => (item.format === "pdf" || item.format === "invoice" ? splitHtmlIntoPages(item.htmlBody || "") : []),
     [item.format, item.htmlBody]
   );
   const [pdfPage, setPdfPage] = useState(1);
@@ -151,16 +151,22 @@ export default function FilePreviewModal({
   const formatBadge =
     item.format === "excel"
       ? "XLSX"
+      : item.format === "csv"
+      ? "CSV"
       : item.format === "docs"
       ? "DOC"
       : item.format === "ppt"
       ? "PPT"
+      : item.format === "invoice"
+      ? "INVOICE PDF"
       : item.format === "pdf"
       ? "PDF"
-      : "IMAGE";
+      : item.imageFormat === "jpeg"
+      ? "JPEG"
+      : "PNG";
 
   const FormatIcon =
-    item.format === "excel"
+    item.format === "excel" || item.format === "csv"
       ? Table2
       : item.format === "ppt"
       ? Presentation
@@ -233,8 +239,8 @@ export default function FilePreviewModal({
 
       {/* Main Full-Screen Preview Area */}
       <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#060a14]">
-        {/* PDF VIEWER */}
-        {item.format === "pdf" && (
+        {/* PDF / INVOICE VIEWER */}
+        {(item.format === "pdf" || item.format === "invoice") && (
           <>
             <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 py-2 bg-[#0b1224] border-b border-white/[0.08] text-xs">
               <div className="flex items-center gap-1.5">
@@ -336,8 +342,8 @@ export default function FilePreviewModal({
           </div>
         )}
 
-        {/* EXCEL / XLSX VIEWER */}
-        {item.format === "excel" && (
+        {/* EXCEL / CSV VIEWER */}
+        {(item.format === "excel" || item.format === "csv") && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {Array.isArray(item.sheets) && item.sheets.length > 0 ? (
               <>
