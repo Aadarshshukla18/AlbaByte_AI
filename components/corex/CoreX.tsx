@@ -4307,13 +4307,13 @@ useEffect(() => {
   ref={messagesContainerRef}
   onScroll={handleScroll}
   className={`relative z-10 min-h-0 overflow-y-auto px-3 sm:px-4 py-2 sm:py-3 rounded-b-3xl flex flex-col [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.4)_transparent] ${
-    messages.length === 0 && !projectWorkspaceOpen && isFullScreen ? "flex-[0.75]" : "flex-1"
+    messages.length === 0 && !projectWorkspaceOpen && isFullScreen ? "flex-1 md:flex-[0.75]" : "flex-1"
   }`}
 >
         <div className={`${isFullScreen ? "max-w-4xl mx-auto w-full" : "w-full"} ${
           messages.length === 0
             ? !projectWorkspaceOpen && isFullScreen
-              ? "mt-auto pb-3 sm:pb-5"
+              ? "my-auto py-2 md:my-0 md:mt-auto md:py-0 md:pb-5"
               : "my-auto py-2"
             : "pt-2 sm:pt-4 space-y-4"
         }`}>
@@ -4502,7 +4502,7 @@ useEffect(() => {
           );
         })()}
         {messages.length === 0 && !projectWorkspaceOpen && (
-          <div className={`cx-fade-up px-4 text-center flex flex-col items-center justify-center select-none ${isFullScreen ? "py-2" : "py-12"}`}>
+          <div className={`cx-fade-up px-4 text-center flex flex-col items-center justify-center select-none ${isFullScreen ? "py-12 md:py-2" : "py-12"}`}>
             <div
               key={`${greetingInfo.greeting}-${userFirstName}`}
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full border backdrop-blur-sm text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] mb-4 transition-all duration-500 ${
@@ -4999,10 +4999,12 @@ useEffect(() => {
       </div>
 
       {/* Input Area */}
-      <div className={`shrink-0 relative z-10 pt-1.5 px-3 sm:px-4 ${
+      <div className={`shrink-0 relative z-10 pt-1.5 px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${
         messages.length === 0 && !projectWorkspaceOpen && isFullScreen
-          ? "pb-3"
-          : `pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isFullScreen ? "md:pb-7" : ""}`
+          ? "md:pb-3"
+          : isFullScreen
+          ? "md:pb-7"
+          : ""
       }`}>
         <div className={isFullScreen ? (messages.length === 0 && !projectWorkspaceOpen ? "md:max-w-2xl mx-auto w-full" : "md:max-w-xl mx-auto w-full") : ""}>
 
@@ -5318,7 +5320,7 @@ useEffect(() => {
         </div>
       </div>
       {messages.length === 0 && !projectWorkspaceOpen && isFullScreen && (
-        <div className="flex-1 min-h-[16px] pointer-events-none" aria-hidden="true" />
+        <div className="hidden md:block flex-1 min-h-[16px] pointer-events-none" aria-hidden="true" />
       )}
       </div>
 
