@@ -45,7 +45,15 @@ type WorkspaceContextValue = {
   lockChat: (chatId: string) => Promise<void>;
   deleteChat: (chatId: string) => Promise<void>;
   assignChatToProject: (chatId: string, projectId: string | null) => Promise<void>;
-  sendMessage: (text: string) => Promise<void>;
+  sendMessage: (
+    text: string,
+    attachments?: Array<{
+      name: string;
+      mimeType: string;
+      data?: string;
+      textContent?: string;
+    }>
+  ) => Promise<void>;
   stopGeneration: () => void;
   regenerateLastResponse: () => Promise<void>;
 };
@@ -370,9 +378,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendMessage = useCallback(
-    async (rawText: string, overrideBaseMessages?: ChatMessageItem[]) => {
+    async (
+      rawText: string,
+      overrideBaseMessages?: ChatMessageItem[],
+      attachments?: Array<{
+        name: string;
+        mimeType: string;
+        data?: string;
+        textContent?: string;
+      }>
+    ) => {
       const trimmed = rawText.trim();
-      if (!trimmed) return;
+      if (!trimmed && (!attachments || attachments.length === 0)) return;
+      const displayText =
+        trimmed ||
+        (attachments && attachments.length === 1
+          ? `Analyze ${attachments[0].name}`
+          : `Analyze ${attachments?.length || 0} files`);
 
       if (abortRef.current) {
         abortRef.current();
@@ -388,7 +410,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const base = overrideBaseMessages ?? messages;
       const withUser: ChatMessageItem[] = overrideBaseMessages
         ? overrideBaseMessages
-        : [...base, { role: "user", text: trimmed }];
+        : [...base, { role: "user", text: displayText }];
 
       setMessages(withUser);
       setGenerating(true);
@@ -452,7 +474,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                 .slice(-2)
                 .map(
                   (m) =>
-                    `  - ${m.role === "user" ? "User" : "CoreX"}: ${String(m.text || "")
+                    `  - ${m.role === "user" ? "User" : "AlbaByte"}: ${String(m.text || "")
                       .replace(/\s+/g, " ")
                       .slice(0, 140)}`
                 )
@@ -463,17 +485,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       const handle = streamCoreXChat(
         {
-          message: trimmed,
+          message: displayText,
           userId: user?.id,
           userEmail: user?.email,
           corebaseToken: token,
           chatId,
+          temporaryMode: isTemp || undefined,
           history: withUser.slice(0, -1).slice(-12).map((m) => ({
             role: m.role,
             text: m.text,
           })),
           savedChatsContext: savedChatsContext || undefined,
           projectContext,
+          attachments: attachments && attachments.length > 0 ? attachments : undefined,
         },
         {
           onStepStart: (step) => {
@@ -668,7 +692,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         lockChat,
         deleteChat,
         assignChatToProject,
-        sendMessage: (t: string) => sendMessage(t),
+        sendMessage: (
+          t: string,
+          atts?: Array<{
+            name: string;
+            mimeType: string;
+            data?: string;
+            textContent?: string;
+          }>
+        ) => sendMessage(t, undefined, atts),
         stopGeneration,
         regenerateLastResponse,
       }}

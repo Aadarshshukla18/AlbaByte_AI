@@ -13,6 +13,7 @@ export type StreamChatPayload = {
   userEmail?: string;
   corebaseToken?: string;
   chatId: string;
+  temporaryMode?: boolean;
   history: Array<{ role: "user" | "assistant"; text: string }>;
   savedChatsContext?: string;
   projectContext?: {
@@ -76,7 +77,7 @@ export function streamCoreXChat(
           callbacks.onFinal?.(String(ev.reply || ""), Number(ev.totalMs || 0));
         } else if (ev.type === "error") {
           settled = true;
-          callbacks.onError?.(new Error(String(ev.error || "CoreX request failed")));
+          callbacks.onError?.(new Error(String(ev.error || "AlbaByte request failed")));
         }
       } catch {
         // Ignore partial JSON lines until newline arrives
@@ -105,7 +106,7 @@ export function streamCoreXChat(
   xhr.onerror = () => {
     if (!settled) {
       settled = true;
-      callbacks.onError?.(new Error("Network error while connecting to CoreX AI."));
+      callbacks.onError?.(new Error("Network error while connecting to AlbaByte."));
     }
   };
 

@@ -71,6 +71,7 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
   const [renameModalVisible, setRenameModalVisible] = useState(false);
   const [renameInput, setRenameInput] = useState("");
   const [projectPickerVisible, setProjectPickerVisible] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   const needle = search.trim().toLowerCase();
 
@@ -119,6 +120,16 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
         (c) =>
           !c.archived &&
           !c.pinned &&
+          (!needle || c.title.toLowerCase().includes(needle))
+      ),
+    [chats, needle]
+  );
+
+  const archivedChats = useMemo(
+    () =>
+      chats.filter(
+        (c) =>
+          c.archived &&
           (!needle || c.title.toLowerCase().includes(needle))
       ),
     [chats, needle]
@@ -345,6 +356,47 @@ export default function CoreXSidebar({ visible, onClose }: Props) {
                     </TouchableOpacity>
                   );
                 })
+              )}
+
+              {/* Archived Chats (Collapsible, matching Web) */}
+              {archivedChats.length > 0 && (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setShowArchived((p) => !p)}
+                    style={[styles.sectionHeader, { marginTop: 14 }]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <Archive size={12} color={COREX_DARK.textMuted} />
+                      <Text style={styles.sectionLabel}>
+                        Archived ({archivedChats.length})
+                      </Text>
+                    </View>
+                    <Text style={styles.countText}>{showArchived ? "Hide" : "Show"}</Text>
+                  </TouchableOpacity>
+                  {showArchived &&
+                    archivedChats.map((chat) => (
+                      <TouchableOpacity
+                        key={chat.id}
+                        onPress={() => handleChatPress(chat)}
+                        onLongPress={() => handleChatLongPress(chat)}
+                        delayLongPress={400}
+                        style={styles.itemRow}
+                      >
+                        <Archive size={13} color={COREX_DARK.textMuted} />
+                        <Text numberOfLines={1} style={styles.itemText}>
+                          {chat.title}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => void archiveChat(chat.id)}
+                          style={{ paddingHorizontal: 6, paddingVertical: 2 }}
+                        >
+                          <Text style={{ fontSize: 11, color: "#67e8f9", fontWeight: "600" }}>
+                            Restore
+                          </Text>
+                        </TouchableOpacity>
+                      </TouchableOpacity>
+                    ))}
+                </>
               )}
             </ScrollView>
 

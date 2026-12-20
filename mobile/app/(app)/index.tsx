@@ -170,12 +170,6 @@ export default function WorkspaceScreen() {
     void loadChatFeedback();
   }, [loadChatFeedback]);
 
-  if (!authLoading && !user) {
-    return <Redirect href="/(auth)/login" />;
-  }
-
-  const activeChat = chats.find((c) => c.id === activeChatId);
-
   useEffect(() => {
     const sub = Keyboard.addListener("keyboardDidShow", () => {
       requestAnimationFrame(() => {
@@ -185,17 +179,63 @@ export default function WorkspaceScreen() {
     return () => sub.remove();
   }, []);
 
-  const handleSend = () => {
+  if (!authLoading && !user) {
+    return <Redirect href="/(auth)/login" />;
+  }
+
+  const activeChat = chats.find((c) => c.id === activeChatId);
+
+  const handleSend = async () => {
+    if (generating) return;
     const correctedDraft = smartAutocorrectText(draft.trim());
-    let text = correctedDraft;
-    if (selectedAttachment) {
-      const attachmentNote = `[Attached File: ${selectedAttachment.name}]`;
-      text = text ? `${text}\n\n${attachmentNote}` : attachmentNote;
-      setSelectedAttachment(null);
-    }
-    if (!text || generating) return;
+    const pendingAtt = selectedAttachment;
+    if (!correctedDraft && !pendingAtt) return;
+
     setDraft("");
-    void sendMessage(text);
+    setSelectedAttachment(null);
+
+    let payloadAttachments:
+      | Array<{ name: string; mimeType: string; data?: string; textContent?: string }>
+      | undefined;
+
+    if (pendingAtt) {
+      const mime = pendingAtt.mimeType || "application/octet-stream";
+      try {
+        const resp = await fetch(pendingAtt.uri);
+        const blob = await resp.blob();
+        const isText =
+          mime.startsWith("text/") ||
+          mime.includes("json") ||
+          mime.includes("csv") ||
+          /\.(txt|md|csv|json|js|ts|py|html|css)$/i.test(pendingAtt.name);
+
+        if (isText) {
+          const textContent = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || "").slice(0, 24000));
+            reader.onerror = () => resolve("");
+            reader.readAsText(blob);
+          });
+          payloadAttachments = [{ name: pendingAtt.name, mimeType: mime, textContent }];
+        } else {
+          const dataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ""));
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(blob);
+          });
+          const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+          payloadAttachments = [{ name: pendingAtt.name, mimeType: mime, data: base64 }];
+        }
+      } catch {
+        payloadAttachments = [{ name: pendingAtt.name, mimeType: mime }];
+      }
+    }
+
+    void sendMessage(
+      correctedDraft || `Analyze ${pendingAtt?.name || "attached file"}`,
+      payloadAttachments
+    );
   };
 
   const handleToggleMic = async () => {
@@ -439,7 +479,7 @@ export default function WorkspaceScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 6 : 0}
       >
         <ScrollView

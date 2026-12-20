@@ -10,6 +10,8 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import FilePreviewModal from "./FilePreviewModal";
+import PromptLibraryModal from "@/components/albabyte/PromptLibraryModal";
+import ShareExportModal from "@/components/albabyte/ShareExportModal";
 import { DeliverableItem, downloadDeliverableFile } from "@/lib/corex/downloadFile";
 import { getTimeBasedGreeting, GreetingInfo, smartAutocorrectText } from "@albabyte/shared";
 
@@ -649,6 +651,8 @@ const [showEmailEditor, setShowEmailEditor] =
 const [isFullScreen, setIsFullScreen] = useState(!embedded);
 const [showSidebarMenu, setShowSidebarMenu] = useState(false);
 const [activeAdminModal, setActiveAdminModal] = useState<"profile" | "settings" | "help" | "switch_account" | null>(null);
+const [showPromptLibrary, setShowPromptLibrary] = useState(false);
+const [showShareExport, setShowShareExport] = useState(false);
 const [showPlusMenu, setShowPlusMenu] = useState(false);
 const [savedAccounts, setSavedAccounts] = useState<Array<{ id: string; email: string; full_name: string; token: string }>>([]);
 const [switchEmail, setSwitchEmail] = useState("");
@@ -2961,10 +2965,24 @@ useEffect(() => {
                     });
                   }
                 }}
-                placeholder="Search chats..."
+                placeholder="Search chats & projects..."
                 className="w-full bg-white/[0.04] border border-white/[0.08] focus:border-violet-500/50 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none transition-colors"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowPromptLibrary(true);
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  setSidebarOpen(false);
+                }
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-violet-500/15 border border-white/[0.08] hover:border-violet-500/35 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <Library className="h-3.5 w-3.5 text-cyan-300" />
+              Prompt Library
+            </button>
           </div>
 
           <div
@@ -3658,6 +3676,21 @@ useEffect(() => {
         </div>
 
         <div className="flex items-center gap-2">
+          {messages.length > 0 && !temporaryMode && (
+            <button
+              type="button"
+              onClick={() => setShowShareExport(true)}
+              title="Share or Export Chat"
+              aria-label="Share or Export Chat"
+              className={`w-9 h-9 flex items-center justify-center rounded-xl border backdrop-blur-md transition-all cursor-pointer ${
+                isLight
+                  ? "bg-white/95 hover:bg-violet-50 text-slate-700 hover:text-violet-700 border-violet-500/30 hover:border-violet-500/50 shadow-sm"
+                  : "bg-[#080d1b]/80 hover:bg-violet-500/20 text-slate-300 hover:text-white border-white/10 hover:border-violet-500/40"
+              }`}
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => toggleTemporaryMode()}
@@ -4656,6 +4689,25 @@ useEffect(() => {
         <FilePreviewModal item={activePreviewItem} onClose={closeFilePreview} />
       )}
 
+      <PromptLibraryModal
+        open={showPromptLibrary}
+        onClose={() => setShowPromptLibrary(false)}
+        token={corebaseToken || (typeof window !== "undefined" ? localStorage.getItem("corebase_token") || "" : "")}
+        onUsePrompt={(content) => {
+          setInput((prev) => (prev ? `${prev}\n${content}` : content));
+          setTimeout(() => inputRef.current?.focus(), 60);
+        }}
+      />
+
+      <ShareExportModal
+        open={showShareExport}
+        onClose={() => setShowShareExport(false)}
+        token={corebaseToken || (typeof window !== "undefined" ? localStorage.getItem("corebase_token") || "" : "")}
+        chatId={activeChatId}
+        title={chats.find((c) => c.id === activeChatId)?.title || "AlbaByte Conversation"}
+        messages={messages.map((m) => ({ role: m.role, text: m.text }))}
+      />
+
       {lightboxImage &&
         typeof document !== "undefined" &&
         createPortal(
@@ -4857,7 +4909,8 @@ useEffect(() => {
             )}
 
             {activeAdminModal === "settings" && (
-              <div className="space-y-3 text-xs">
+              <div className="space-y-3 text-xs max-h-[65vh] overflow-y-auto pr-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Appearance</div>
                 <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
                   <div className="flex items-center gap-2">
                     {isLight ? (
@@ -4885,11 +4938,26 @@ useEffect(() => {
                     )}
                   </button>
                 </div>
+
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 pt-1">Voice & Audio</div>
                 <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
-                  <span>Saved Chats ({chats.length})</span>
+                  <div>
+                    <div className="font-medium text-white">Voice Input & Smart Autocorrect</div>
+                    <div className="text-[11px] text-slate-400">English, Hindi & Hinglish live transcription</div>
+                  </div>
+                  <span className="text-emerald-400 font-semibold">Enabled</span>
+                </div>
+
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 pt-1">Data Privacy</div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                  <div>
+                    <div className="font-medium text-white">Saved Chats ({chats.length})</div>
+                    <div className="text-[11px] text-slate-400">Synced securely across Web, Android & iOS</div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
+                      if (!window.confirm("Clear all saved chats? This cannot be undone.")) return;
                       setChats([]);
                       persistChatsList([]);
                       resetChat();
@@ -4899,6 +4967,22 @@ useEffect(() => {
                   >
                     Clear All
                   </button>
+                </div>
+
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 pt-1">Notifications</div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                  <div>
+                    <div className="font-medium text-white">Task & Response Alerts</div>
+                    <div className="text-[11px] text-slate-400">In-app status notifications for long tasks</div>
+                  </div>
+                  <span className="text-cyan-300 font-semibold">Active</span>
+                </div>
+
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 pt-1">Keyboard Shortcuts</div>
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5 text-[11px] text-slate-300">
+                  <div className="flex justify-between"><span>Send message</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono">Enter</kbd></div>
+                  <div className="flex justify-between"><span>New line</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono">Shift + Enter</kbd></div>
+                  <div className="flex justify-between"><span>Chat actions (Desktop / Mobile)</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono">Right-click / Long-press</kbd></div>
                 </div>
               </div>
             )}
