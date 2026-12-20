@@ -140,7 +140,7 @@ public class MainActivity extends BridgeActivity {
             try {
                 byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
                 String safeName = (filename == null || filename.trim().isEmpty())
-                    ? "corex-file"
+                    ? "albabyte-file"
                     : filename.replaceAll("[\\\\/:*?\"<>|]", "-");
                 String safeMime = (mimeType == null || mimeType.trim().isEmpty())
                     ? "application/octet-stream"
