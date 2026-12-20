@@ -2899,12 +2899,12 @@ useEffect(() => {
         <>
           <div
             onClick={() => (isFullScreen ? setSidebarOpen(false) : setDockedSidebarOpen(false))}
-            className={isFullScreen ? "fixed inset-0 bg-black/60 z-20 md:hidden" : "absolute inset-0 bg-black/60 z-20"}
+            className={isFullScreen ? "fixed inset-0 bg-black/65 backdrop-blur-[2px] z-40 md:hidden" : "absolute inset-0 bg-black/65 z-40"}
           />
           <aside
             className={`${
-              isFullScreen ? "fixed md:relative" : "absolute shadow-2xl"
-            } inset-y-0 left-0 z-30 w-72 shrink-0 h-full bg-[#060a14] border-r border-white/[0.08] flex flex-col`}
+              isFullScreen ? "fixed md:relative shadow-2xl md:shadow-none" : "absolute shadow-2xl"
+            } inset-y-0 left-0 z-50 w-72 shrink-0 h-full bg-[#060a14] border-r border-white/[0.08] flex flex-col`}
           >
           <div className="p-4 pt-[max(1.25rem,env(safe-area-inset-top))] border-b border-white/[0.07] space-y-3">
             <div className="flex items-center justify-between">
@@ -2912,10 +2912,10 @@ useEffect(() => {
                 <img
                   src="/albabyte-logo.jpg"
                   alt="AlbaByte"
-                  className="w-7 h-7 rounded-full object-cover ring-1 ring-violet-500/40"
+                  className="w-8 h-8 rounded-xl object-cover ring-1 ring-violet-500/50 shadow-sm"
                 />
                 <div>
-                  <div className="text-sm font-bold text-white tracking-wide">AlbaByte</div>
+                  <div className="text-base font-extrabold text-white tracking-tight leading-none">AlbaByte</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2923,15 +2923,26 @@ useEffect(() => {
                   V2.0
                 </span>
                 {isFullScreen && (
-                  <button
-                    type="button"
-                    onClick={() => setSidebarOpen(false)}
-                    title="Collapse sidebar"
-                    aria-label="Collapse sidebar"
-                    className="hidden md:inline-flex p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-                  >
-                    <PanelLeft className="h-3.5 w-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarOpen(false)}
+                      title="Collapse sidebar"
+                      aria-label="Collapse sidebar"
+                      className="hidden md:inline-flex p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
+                    >
+                      <PanelLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarOpen(false)}
+                      title="Close sidebar"
+                      aria-label="Close sidebar"
+                      className="md:hidden inline-flex p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </>
                 )}
                 {!isFullScreen && (
                   <button
