@@ -1,7 +1,5 @@
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { GoogleGenAI } from "@google/genai";
-import mammoth from "mammoth";
-import * as XLSX from "xlsx";
 import {
   MODEL_CANDIDATES,
   getOrderedModelCandidates,
@@ -10,6 +8,7 @@ import {
 } from "@/lib/corex/agent";
 import { createCorexAgent } from "@/lib/corex/graph";
 import { detectExplicitFileIntent } from "@/lib/corex/fileIntent";
+import { extractAttachmentContent } from "@/lib/corex/extractAttachment";
 
 let _genaiClient: GoogleGenAI | null = null;
 function getGenAIClient(): GoogleGenAI {
@@ -255,126 +254,31 @@ export async function POST(req: Request) {
             const fileNamesSummary = allAttachments.map((a: any) => a.name).filter(Boolean).join(", ");
             const userPromptText =
               (message || "").trim() ||
-              `Carefully read and analyze ${allAttachments.length > 1 ? `these ${allAttachments.length} uploaded files (${fileNamesSummary})` : `this uploaded file (${fileNamesSummary || "file"})`}. Provide: 1) A clear executive summary of what it contains, 2) Key details/entities/numbers/data extracted, and 3) Specific, actionable suggestions or answers.`;
+              `Carefully inspect, read, and analyze ${allAttachments.length > 1 ? `these ${allAttachments.length} uploaded files/images (${fileNamesSummary})` : `this uploaded file/image (${fileNamesSummary || "file"})`}. Explain clearly and thoroughly: 1) What it is and an executive summary, 2) Key details, text, tables, numbers, slides, or visual observations extracted, and 3) Helpful insights, explanations, or next steps.`;
 
             if (allAttachments.length > 0) {
               const docSections: string[] = [];
               const imageParts: Array<{ type: "image_url"; image_url: { url: string } }> = [];
 
-              for (const att of allAttachments) {
-                const mime = att.mimeType || "application/octet-stream";
-                const fname = att.name || "file";
-                const isDocx =
-                  /\.docx$/i.test(fname) ||
-                  mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-                const isExcel =
-                  /\.xlsx?$/i.test(fname) ||
-                  mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
-                  mime === "application/vnd.ms-excel";
-
-                if (mime.startsWith("image/") && att.data) {
-                  imageParts.push({
-                    type: "image_url",
-                    image_url: { url: `data:${mime};base64,${att.data}` },
-                  });
-                  docSections.push(`[Attached Image: ${fname}]`);
-                } else if (att.textContent) {
-                  docSections.push(
-                    `[File: ${fname}]\n\`\`\`\n${String(att.textContent).slice(0, 30000)}\n\`\`\``
-                  );
-                } else if (isExcel && att.data) {
-                  const fileStepId = `file-extract-${docSections.length + 1}`;
-                  const fileStart = Date.now();
-                  send({
-                    type: "step_start",
-                    id: fileStepId,
-                    label: `Reading Excel spreadsheet (${fname})`,
-                  });
-                  let excelText = "";
-                  try {
-                    const buf = Buffer.from(att.data, "base64");
-                    const wb = XLSX.read(buf, { type: "buffer" });
-                    const sheetBlocks = wb.SheetNames.map((sheetName) => {
-                      const sheet = wb.Sheets[sheetName];
-                      const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
-                      return `### Sheet: ${sheetName}\n${csv || "(empty sheet)"}`;
-                    });
-                    excelText = sheetBlocks.join("\n\n");
-                  } catch (e: any) {
-                    excelText = `[Could not parse Excel file: ${e?.message || "unknown error"}]`;
-                  }
-                  send({
-                    type: "step_end",
-                    id: fileStepId,
-                    durationMs: Date.now() - fileStart,
-                  });
-                  docSections.push(`[Excel File: ${fname}]\n${excelText.slice(0, 35000)}`);
-                } else if (isDocx && att.data) {
-                  const fileStepId = `file-extract-${docSections.length + 1}`;
-                  const fileStart = Date.now();
-                  send({
-                    type: "step_start",
-                    id: fileStepId,
-                    label: `Reading Word document (${fname})`,
-                  });
-                  let docxText = "";
-                  try {
-                    const buf = Buffer.from(att.data, "base64");
-                    const parsed = await mammoth.extractRawText({ buffer: buf });
-                    docxText = (parsed?.value || "").trim();
-                  } catch (e: any) {
-                    docxText = `[Could not parse DOCX file: ${e?.message || "unknown error"}]`;
-                  }
-                  send({
-                    type: "step_end",
-                    id: fileStepId,
-                    durationMs: Date.now() - fileStart,
-                  });
-                  docSections.push(`[Word Document: ${fname}]\n${docxText.slice(0, 35000)}`);
-                } else if (att.data) {
-                  const fileStepId = `file-extract-${docSections.length + 1}`;
-                  const fileStart = Date.now();
-                  send({
-                    type: "step_start",
-                    id: fileStepId,
-                    label: `Reading document (${fname})`,
-                  });
-                  let extracted = "";
-                  for (const extractModel of MODEL_CANDIDATES) {
-                    try {
-                      const extractRes = await getGenAIClient().models.generateContent({
-                        model: extractModel,
-                        contents: [
-                          {
-                            role: "user",
-                            parts: [
-                              { inlineData: { mimeType: mime, data: att.data } },
-                              {
-                                text: "Read and extract ALL text, headings, sections, tables, names, emails, phone numbers, amounts, invoice numbers, dates, clauses, and key observations from this document accurately and completely.",
-                              },
-                            ],
-                          },
-                        ],
-                      });
-                      extracted = (extractRes.text || "").trim();
-                      if (extracted) break;
-                    } catch (e: any) {
-                      const m = String(e?.message || "");
-                      if (!m.includes("429") && !m.includes("503") && !m.includes("UNAVAILABLE")) {
-                        extracted = `[Could not parse binary file automatically: ${m}]`;
-                        break;
-                      }
+              for (let attIdx = 0; attIdx < allAttachments.length; attIdx++) {
+                const att = allAttachments[attIdx];
+                const fileStepId = `file-extract-${attIdx + 1}`;
+                const extracted = await extractAttachmentContent(
+                  att,
+                  getGenAIClient,
+                  (phase, label, durationMs) => {
+                    if (phase === "start") {
+                      send({ type: "step_start", id: fileStepId, label });
+                    } else {
+                      send({ type: "step_end", id: fileStepId, durationMs: durationMs ?? 0 });
                     }
                   }
-                  if (!extracted) {
-                    extracted = "[Could not extract text from this file right now due to model availability.]";
-                  }
-                  send({
-                    type: "step_end",
-                    id: fileStepId,
-                    durationMs: Date.now() - fileStart,
-                  });
-                  docSections.push(`[Extracted from ${fname}]\n${extracted.slice(0, 40000)}`);
+                );
+                if (extracted.imagePart) {
+                  imageParts.push(extracted.imagePart);
+                }
+                if (extracted.docSection) {
+                  docSections.push(extracted.docSection);
                 }
               }
 

@@ -835,11 +835,76 @@ const makeCompactThumbnail = (dataUrl: string): Promise<string> =>
     img.src = dataUrl;
   });
 
+const compressImageForAnalysis = (
+  dataUrl: string,
+  maxDim = 1600,
+  quality = 0.84
+): Promise<{ base64: string; mimeType: string }> =>
+  new Promise((resolve) => {
+    const fallbackBase64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let w = img.width || maxDim;
+        let h = img.height || maxDim;
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve({ base64: fallbackBase64, mimeType: "image/jpeg" });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL("image/jpeg", quality);
+        const base64 = compressed.includes(",") ? compressed.split(",")[1] : compressed;
+        resolve({ base64, mimeType: "image/jpeg" });
+      } catch {
+        resolve({ base64: fallbackBase64, mimeType: "image/jpeg" });
+      }
+    };
+    img.onerror = () => resolve({ base64: fallbackBase64, mimeType: "image/jpeg" });
+    img.src = dataUrl;
+  });
+
+const inferClientMime = (file: File): string => {
+  if (file.type && file.type !== "application/octet-stream") return file.type;
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  const map: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    gif: "image/gif",
+    heic: "image/heic",
+    pdf: "application/pdf",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    doc: "application/msword",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    xls: "application/vnd.ms-excel",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ppt: "application/vnd.ms-powerpoint",
+    csv: "text/csv",
+    txt: "text/plain",
+    md: "text/markdown",
+    json: "application/json",
+  };
+  return map[ext] || "application/octet-stream";
+};
+
 const processUploadedFile = (file: File) => {
-  const mime = file.type || "application/octet-stream";
+  const mime = inferClientMime(file);
+  const isImage = mime.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(file.name);
   const isTextLike =
-    mime.startsWith("text/") ||
-    /\.(txt|csv|json|md|log)$/i.test(file.name);
+    !isImage &&
+    (mime.startsWith("text/") ||
+      mime === "application/json" ||
+      /\.(txt|csv|tsv|json|md|log|xml|html|htm)$/i.test(file.name));
 
   if (isTextLike) {
     const reader = new FileReader();
@@ -863,16 +928,26 @@ const processUploadedFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = String(reader.result || "");
-      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-      const previewUrl = mime.startsWith("image/")
-        ? await makeCompactThumbnail(dataUrl)
-        : undefined;
+      let base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      let finalMime = mime;
+      let previewUrl: string | undefined;
+
+      if (isImage) {
+        const [compressed, thumb] = await Promise.all([
+          compressImageForAnalysis(dataUrl, 1600, 0.84),
+          makeCompactThumbnail(dataUrl),
+        ]);
+        base64 = compressed.base64;
+        finalMime = compressed.mimeType;
+        previewUrl = thumb;
+      }
+
       setSelectedFiles((prev) =>
         [
           ...prev,
           {
             name: file.name,
-            mimeType: mime,
+            mimeType: finalMime,
             data: base64,
             previewUrl,
           },
