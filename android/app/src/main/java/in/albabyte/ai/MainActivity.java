@@ -1,4 +1,4 @@
-package com.corex.ai;
+package in.albabyte.ai;
 
 import android.app.DownloadManager;
 import android.content.ContentResolver;

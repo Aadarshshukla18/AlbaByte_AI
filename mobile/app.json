@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#060a14",
     "ios": {
-      "bundleIdentifier": "com.corex.ai",
+      "bundleIdentifier": "in.albabyte.ai",
       "supportsTablet": true,
       "backgroundColor": "#060a14",
       "infoPlist": {
@@ -20,7 +20,7 @@
       }
     },
     "android": {
-      "package": "com.corex.ai",
+      "package": "in.albabyte.ai",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#060a14",
