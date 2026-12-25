@@ -17,6 +17,7 @@ import android.view.View;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
@@ -27,17 +28,53 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends BridgeActivity {
 
+    private boolean webViewHelpersAttached = false;
+
+    private boolean isAlbaByteHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase();
+        return h.equals("albabyte-kappa.vercel.app")
+            || h.equals("corex-ai-kappa.vercel.app")
+            || h.equals("albabyte.in")
+            || h.endsWith(".albabyte.in")
+            || h.endsWith(".vercel.app");
+    }
+
     private void attachWebViewHelpers() {
-        if (getBridge() == null || getBridge().getWebView() == null) {
+        if (webViewHelpersAttached || getBridge() == null || getBridge().getWebView() == null) {
             return;
         }
+        webViewHelpersAttached = true;
         WebView webView = getBridge().getWebView();
+        getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                if (uri != null && isAlbaByteHost(uri.getHost())) {
+                    // Always load AlbaByte pages inside the app WebView, never open Chrome
+                    return false;
+                }
+                return super.shouldOverrideUrlLoading(view, request);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url != null) {
+                    Uri uri = Uri.parse(url);
+                    if (uri != null && isAlbaByteHost(uri.getHost())) {
+                        return false;
+                    }
+                }
+                return super.shouldOverrideUrlLoading(view, url);
+            }
+        });
         webView.addJavascriptInterface(new CoreXDownloadBridge(), "CoreXAndroid");
         webView.setDownloadListener(new DownloadListener() {
             @Override

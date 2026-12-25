@@ -13,7 +13,7 @@ on:
       server_url:
         description: "Live AlbaByte Server URL"
         required: true
-        default: "https://albabyte-kappa.vercel.app"
+        default: "https://albabyte-kappa.vercel.app/dashboard"
 
 jobs:
   build-apk:
@@ -33,7 +33,7 @@ jobs:
 
       - name: Install dependencies & sync Capacitor
         env:
-          COREX_SERVER_URL: ${{ github.event.inputs.server_url || 'https://albabyte-kappa.vercel.app' }}
+          COREX_SERVER_URL: ${{ github.event.inputs.server_url || 'https://albabyte-kappa.vercel.app/dashboard' }}
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npx cap sync android
