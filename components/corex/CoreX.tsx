@@ -5376,7 +5376,7 @@ useEffect(() => {
                 <span>WhatsApp</span>
               </a>
               <a
-                href={`https://t.me/share/url?url=${encodeURIComponent("https://corex-ai-kappa.vercel.app")}&text=${encodeURIComponent(shareSheetData.text)}`}
+                href={`https://t.me/share/url?url=${encodeURIComponent("https://albabyte-kappa.vercel.app")}&text=${encodeURIComponent(shareSheetData.text)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {

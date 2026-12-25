@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-// Point COREX_SERVER_URL to your deployed Next.js URL (e.g. https://corex-ai.vercel.app)
+// Point COREX_SERVER_URL to your deployed Next.js URL (default: https://albabyte-kappa.vercel.app)
 // so any Android phone running the APK connects to the live AI backend.
-const serverUrl = process.env.COREX_SERVER_URL || "http://10.0.2.2:3000";
+const serverUrl = process.env.COREX_SERVER_URL || "https://albabyte-kappa.vercel.app";
 
 const config: CapacitorConfig = {
   appId: "in.albabyte.ai",
@@ -18,6 +18,13 @@ const config: CapacitorConfig = {
     url: serverUrl,
     cleartext: serverUrl.startsWith("http://"),
     androidScheme: "https",
+    allowNavigation: [
+      "albabyte-kappa.vercel.app",
+      "corex-ai-kappa.vercel.app",
+      "albabyte.in",
+      "*.albabyte.in",
+      "*.vercel.app",
+    ],
   },
   android: {
     backgroundColor: "#060a14",
