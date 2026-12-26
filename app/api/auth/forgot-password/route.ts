@@ -42,7 +42,7 @@ async function sendSmsOtp(phone: string, otp: string): Promise<{ sent: boolean; 
       const body = new URLSearchParams({
         To: phone,
         From: from,
-        Body: `Your CoreX AI password reset OTP is ${otp}. It expires in 10 minutes. Do not share this code.`,
+        Body: `Your AlbaByte password reset OTP is ${otp}. It expires in 10 minutes. Do not share this code.`,
       });
       const res = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
@@ -67,7 +67,7 @@ async function sendSmsOtp(phone: string, otp: string): Promise<{ sent: boolean; 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           to: phone,
-          message: `Your CoreX AI password reset OTP is ${otp}. Valid for 10 minutes.`,
+          message: `Your AlbaByte password reset OTP is ${otp}. Valid for 10 minutes.`,
         }),
       });
       if (res.ok) return { sent: true, provider: "webhook" };
@@ -95,18 +95,34 @@ export async function POST(req: Request) {
       const origin =
         req.headers.get("origin") ||
         process.env.NEXT_PUBLIC_SITE_URL ||
-        "https://corex-ai-kappa.vercel.app";
+        "https://albabyte-kappa.vercel.app";
 
       const anon = getAnonSupabase();
-      await anon.auth.resetPasswordForEmail(email, {
+      const { error: resetErr } = await anon.auth.resetPasswordForEmail(email, {
         redirectTo: `${origin}/reset-password`,
       });
 
-      // Generic message — never reveal whether the email exists
+      if (resetErr) {
+        const msg = String(resetErr.message || "");
+        if (/rate\s*limit/i.test(msg)) {
+          return NextResponse.json(
+            {
+              error:
+                "Too many reset emails requested. Please wait a few minutes and try again.",
+            },
+            { status: 429 }
+          );
+        }
+        return NextResponse.json(
+          { error: msg || "Unable to send password reset email right now." },
+          { status: 400 }
+        );
+      }
+
       return NextResponse.json({
         ok: true,
         message:
-          "If an account exists for that email address, a password reset link has been sent.",
+          "Password reset link sent! Please check your email inbox (and Spam/Promotions folder).",
       });
     }
 
@@ -177,13 +193,51 @@ export async function POST(req: Request) {
       }
 
       if (!smsConfigured && !supabaseOtpSent) {
+        // Fallback: if this mobile number is linked to an account with an email, send a reset link there!
+        if (matchedUser?.email) {
+          const origin =
+            req.headers.get("origin") ||
+            process.env.NEXT_PUBLIC_SITE_URL ||
+            "https://albabyte-kappa.vercel.app";
+          const anon = getAnonSupabase();
+          const { error: fallbackErr } = await anon.auth.resetPasswordForEmail(
+            matchedUser.email,
+            { redirectTo: `${origin}/reset-password` }
+          );
+
+          if (!fallbackErr) {
+            const [localPart, domainPart] = matchedUser.email.split("@");
+            const maskedEmail =
+              localPart && domainPart
+                ? `${localPart.slice(0, 2)}***@${domainPart}`
+                : "your registered email";
+            return NextResponse.json({
+              ok: true,
+              channel: "email_fallback",
+              maskedEmail,
+              message: `SMS OTP is not enabled yet, so we sent a password reset link to your linked email (${maskedEmail}). Please check your inbox or spam folder.`,
+            });
+          }
+
+          if (/rate\s*limit/i.test(String(fallbackErr.message || ""))) {
+            return NextResponse.json(
+              {
+                error:
+                  "Too many reset requests. Please wait a few minutes and try again.",
+              },
+              { status: 429 }
+            );
+          }
+        }
+
         return NextResponse.json(
           {
-            error:
-              "Mobile SMS OTP delivery is not configured on the server yet. Please use Email Reset or ask the admin to configure Twilio / Supabase Phone Auth.",
-            requiresSmsConfig: true,
+            error: matchedUser
+              ? "SMS OTP delivery is not configured on the server yet. Please use Reset via Email."
+              : "No account was found for this mobile number. Please check the number (include country code like +91) or use Reset via Email.",
+            requiresSmsConfig: Boolean(matchedUser),
           },
-          { status: 503 }
+          { status: matchedUser ? 503 : 404 }
         );
       }
 

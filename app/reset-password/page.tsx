@@ -30,13 +30,84 @@ export default function ResetPasswordPage() {
       }
     });
 
-    supabaseClient.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      if (data.session?.access_token) {
-        setHasSession(true);
+    async function initRecoverySession() {
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+
+        const urlError =
+          searchParams.get("error_description") ||
+          hashParams.get("error_description") ||
+          searchParams.get("error") ||
+          hashParams.get("error");
+
+        if (urlError && active) {
+          setError(decodeURIComponent(urlError.replace(/\+/g, " ")));
+        }
+
+        // 1. PKCE ?code=...
+        const code = searchParams.get("code");
+        if (code) {
+          const { data, error: codeErr } = await supabaseClient.auth.exchangeCodeForSession(code);
+          if (!active) return;
+          if (!codeErr && data?.session?.access_token) {
+            setHasSession(true);
+            setReady(true);
+            return;
+          }
+          if (codeErr) {
+            setError(codeErr.message || "Reset link expired or opened in a different browser. Please request a new reset link.");
+          }
+        }
+
+        // 2. Token hash ?token_hash=...&type=recovery
+        const tokenHash = searchParams.get("token_hash");
+        const type = searchParams.get("type");
+        if (tokenHash && type === "recovery") {
+          const { data, error: verifyErr } = await supabaseClient.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: "recovery",
+          });
+          if (!active) return;
+          if (!verifyErr && data?.session?.access_token) {
+            setHasSession(true);
+            setReady(true);
+            return;
+          }
+          if (verifyErr) {
+            setError(verifyErr.message || "Reset link is invalid or has expired.");
+          }
+        }
+
+        // 3. Implicit hash #access_token=...&refresh_token=...
+        const accessToken = hashParams.get("access_token");
+        const refreshToken = hashParams.get("refresh_token");
+        if (accessToken && refreshToken) {
+          const { data, error: sessErr } = await supabaseClient.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (!active) return;
+          if (!sessErr && data?.session?.access_token) {
+            setHasSession(true);
+            setReady(true);
+            return;
+          }
+        }
+
+        // 4. Existing session
+        const { data } = await supabaseClient.auth.getSession();
+        if (!active) return;
+        if (data.session?.access_token) {
+          setHasSession(true);
+        }
+      } catch {
+      } finally {
+        if (active) setReady(true);
       }
-      setReady(true);
-    });
+    }
+
+    initRecoverySession();
 
     return () => {
       active = false;

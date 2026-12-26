@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { supabaseClient } from "@/lib/supabase-client";
 import {
   Loader2,
   Mail,
@@ -57,18 +58,26 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "email", email: email.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || "Unable to send reset link.");
+      const redirectTo =
+        typeof window !== "undefined"
+          ? `${window.location.origin}/reset-password`
+          : "https://albabyte-kappa.vercel.app/reset-password";
+
+      const { error: resetErr } = await supabaseClient.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo }
+      );
+
+      if (resetErr) {
+        const msg = String(resetErr.message || "");
+        if (/rate\s*limit/i.test(msg)) {
+          setError("Too many reset emails requested. Please wait a few minutes and try again.");
+        } else {
+          setError(msg || "Unable to send reset link.");
+        }
       } else {
         setEmailSentMsg(
-          data?.message ||
-            "If an account exists for that email, a password reset link has been sent."
+          "Password reset link sent! Please check your email inbox (and Spam/Promotions folder)."
         );
       }
     } catch (err: any) {
@@ -99,6 +108,12 @@ export default function ForgotPasswordPage() {
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error || "Unable to send verification code.");
+      } else if (data?.channel === "email_fallback") {
+        setMobileInfoMsg(
+          data?.message ||
+            "A password reset link has been sent to your linked email address."
+        );
+        setMobileStep("done");
       } else {
         setMobileInfoMsg(
           data?.message ||
